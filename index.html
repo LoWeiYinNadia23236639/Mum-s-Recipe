@@ -1,0 +1,5756 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mum's Intimate Recipes</title>
+  <link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&family=ZCOOL+KuaiLe&family=Noto+Serif+SC:wght@400;600&family=Noto+Sans+SC:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/addons/p5.sound.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { 
+      width: 100%;
+      height: 100%;
+      background: #FFF8E7; 
+      overflow: hidden; 
+      font-family: 'Patrick Hand', cursive;
+    }
+    #game-container { 
+      width: 100vw; 
+      height: 100vh; 
+      display: block;
+      position: fixed;
+      top: 0;
+      left: 0;
+    }
+    #game-container canvas {
+      display: block;
+      width: 100vw !important;
+      height: 100vh !important;
+    }
+    /* Hide p5.js loading screen */
+    .p5_loading {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+  <script>
+    // Game States: 'opening' -> 'story' -> 'menu' -> 'recipe' -> 'final'
+    let gameState = 'opening';
+    let recipeIndex = 0;
+    let step = 0;
+    let particles = [];
+    let steamParticles = [];
+    let memory = '';
+    let cursorOn = true;
+    let transitionAlpha = 0;
+    let isTransitioning = false;
+    let floatingY = 0;
+    
+    // Story text animation
+    let storyText = "";
+    let fullStoryText = "My dear,\n\nSince you moved abroad, I worry every day that you might not get used to the food there. You know, nothing beats the taste of home.\n\nSo I put together this little notebook with the four dishes you loved most growing up. Every recipe has my notes, my secrets, my love.\n\nEven when you're far away, I hope these recipes bring you comfort. A taste of home, made by your own hands.\n\nWith all my love,\nMum";
+    let storyCharIndex = 0;
+    let storyTypingSpeed = 15;
+    let lastTypeTime = 0;
+    let storyComplete = false;
+    let lastTypewriterSoundTime = 0;
+    
+    // Recipe-specific game states
+    let tofuGame = { flipCount: 0, cookLevel: [0, 0, 0, 0], seasoningAdded: false, garnishAdded: false, boxOpened: false, draggingGarnish: false, garnishX: 0, garnishY: 0, garnishPositions: [[], [], [], []] };
+    let fishGame = { steamTime: 0, isSteaming: false, bubbles: [], soyAdded: false, garnishAdded: false, fishCooked: false, timerStartTime: 0 };
+    let beefGame = { wokHei: 0, tossCount: 0, sauceAdded: false, garnishAdded: false, beefInCenter: false, beefCookLevel: 0, stirCount: 0, beefCooked: false, showStars: false };
+    let porkGame = { mixLevel: 0, seasoningAdded: false, garnishAdded: false, pattyFormed: false, mixed: false, steamTimer: 0, lastMixAngle: null, mixRotation: 0 };
+    
+    // Cutting game states - track clicks for each ingredient
+    let cutStates = {
+      tofu: { clicks: 0, complete: false },
+      beef: { clicks: 0, complete: false },
+      broccoli: { clicks: 0, complete: false },
+      garlic: { clicks: 0, complete: false },
+      onion: { clicks: 0, complete: false },
+      muichoi: { clicks: 0, complete: false },
+      pork: { clicks: 0, complete: false },
+      fish: { progress: 0, complete: false, scaleDots: [], currentPath: [], isDrawing: false }
+    };
+    
+    // Drag and drop states
+    let dragState = {
+      isDragging: false,
+      item: null,
+      offsetX: 0,
+      offsetY: 0,
+      panOnStove: false,
+      panX: -300,
+      panY: -50,
+      panX: -350,  // Pan initial position
+      panY: 0,
+      wokOnStove: false,
+      steamerOnStove: false,
+      lidOnSteamer: false,
+      plateInSteamer: false,
+      steamerX: 300,
+      steamerY: 100,
+      lidX: 400,
+      lidY: 0
+    };
+    
+    // Stove Y position constant (used for positioning cookware)
+    let stoveY = 80;
+    
+    // Fish-specific drag states for new flow
+    let fishDragState = {
+      draggingSteamer: false,
+      draggingLid: false,
+      draggingOnion: false,
+      steamerPlaced: false,
+      lidPlaced: false,
+      lidRemoved: false,
+      onionX: 0,
+      onionY: 0,
+      placedOnions: [] // Array of {x, y} positions for placed green onions
+    };
+    
+    // Ingredient selection game state
+    let ingredientSelection = {
+      selected: [], // Array of selected ingredient indices
+      required: [], // Will be set per recipe
+      allIngredients: [] // Will be populated with available ingredients
+    };
+    
+    // Recipe completion tracking
+    let completedRecipes = [false, false, false, false]; // Track which recipes are done
+    let showFinalMessage = false;
+    
+    // Image assets - Page Designs
+    let imgHomeDesign, imgMenuDesign, imgQuotesDesign, imgCookingDesign;
+    
+    // Image assets - Cooking Step Backgrounds
+    let imgCuttingBg, imgCookingBg, imgMixingBg;
+    
+    // Image assets - Original
+    let imgHome, imgMenu, imgKitchen, imgQuotes;
+    let imgTofuRaw, imgTofuCooked, imgTofuSliced, imgTofuAllSliced, imgTofuBox, imgTofuFried;
+    let imgFinalTofu, imgFinalFish, imgFinalBeef, imgFinalPork, imgMumNote;
+    let imgFishRaw, imgFishCooked;
+    let imgBeefRaw, imgBeefSliced, imgBeefCooked, imgBeefPiece;
+    let imgBroccoliRaw, imgBroccoliChopped, imgBroccoliPile;
+    let imgPorkRaw, imgPorkChopped, imgPorkMixed, imgPorkPattyRaw, imgPorkPattyCooked, imgPorkPattyPlate, imgMuiChoiRaw, imgMuiChoiChopped;
+    let imgPan, imgWok, imgSteamer, imgSteamerLid, imgStove, imgCuttingBoard, imgKnife, imgBowl;
+    let imgSoySauce, imgOysterSauce, imgSpatula, imgPlate;
+    let imgGarlic, imgMincedGarlic, imgGreenOnion, imgGreenOnionChopped, imgCoriander;
+    let bgMusic;
+    let sndClick, sndChopBeef, sndChopVeggie, sndChopMuichoi, sndFlip, sndMix, sndPour, sndSizzle, sndSteam, sndToss, sndPageFlip, sndComplete, sndSuccess, sndPop, sndError, sndLidClose, sndTypewriter, sndWokSizzle, sndScaleFish, sndChoppingPork;
+    
+    const recipes = [
+      { 
+        name: 'Fried Tofu', 
+        cn: '煎豆腐', 
+        col: [255, 217, 61], 
+        note: 'Golden on both sides, crispy outside tender inside. Remember to be patient...',
+        desc: 'Flip the tofu when golden!',
+        icon: '🧈'
+      },
+      { 
+        name: 'Steamed Fish', 
+        cn: '清蒸魚', 
+        col: [255, 193, 120], 
+        note: 'The secret is timing. Too short and it\'s raw, too long and it loses its sweetness...',
+        desc: 'Stop steaming at the perfect time!',
+        icon: '🐟'
+      },
+      { 
+        name: 'Broccoli Beef', 
+        cn: '西蘭花牛肉', 
+        col: [107, 203, 119], 
+        note: 'High heat, quick toss. That\'s how you get the wok hei...',
+        desc: 'Toss when the fire is high!',
+        icon: '🥦'
+      },
+      { 
+        name: 'Pork Patty', 
+        cn: '梅菜蒸肉餅', 
+        col: [196, 149, 122], 
+        note: 'Mix with love, pat with care. My mother taught me this...',
+        desc: 'Mix the ingredients well!',
+        icon: '🥩'
+      }
+    ];
+    
+    const steps = [
+      'Select ingredient',
+      'Prepare',
+      'Cook',
+      'Season',
+      'Garnish',
+      'Complete!'
+    ];
+    
+    // Beef-specific steps (6 steps total)
+    const beefSteps = [
+      'Select ingredient',
+      'Cut Broccoli',
+      'Cut Beef', 
+      'Season',
+      'Cook',
+      'Complete!'
+    ];
+    
+    // Fish-specific steps (4 steps total)
+    const fishSteps = [
+      'Select ingredient',
+      'Scale Fish',
+      'Steam',
+      'Complete!'
+    ];
+    
+    // Recipe ingredients configuration for selection game
+    const recipeIngredients = [
+      // Tofu recipe - needs tofu, soy sauce, green onion
+      {
+        required: ['tofu', 'soySauce', 'greenOnion'],
+        options: [
+          { id: 'tofu', name: 'Tofu', cn: '豆腐', img: 'imgTofuBox' },
+          { id: 'soySauce', name: 'Soy Sauce', cn: '生抽', img: 'imgSoySauce' },
+          { id: 'greenOnion', name: 'Green Onion', cn: '蔥', img: 'imgGreenOnion' },
+          { id: 'beef', name: 'Beef', cn: '牛肉', img: 'imgBeefRaw' },
+          { id: 'broccoli', name: 'Broccoli', cn: '西蘭花', img: 'imgBroccoliRaw' },
+          { id: 'garlic', name: 'Garlic', cn: '蒜頭', img: 'imgGarlic' }
+        ]
+      },
+      // Fish recipe - needs fish, soy sauce, green onion
+      {
+        required: ['fish', 'soySauce', 'greenOnion'],
+        options: [
+          { id: 'fish', name: 'Fish', cn: '魚', img: 'imgFishRaw' },
+          { id: 'soySauce', name: 'Soy Sauce', cn: '生抽', img: 'imgSoySauce' },
+          { id: 'greenOnion', name: 'Green Onion', cn: '蔥', img: 'imgGreenOnion' },
+          { id: 'pork', name: 'Pork', cn: '豬肉', img: 'imgPorkRaw' },
+          { id: 'muichoi', name: 'Mui Choy', cn: '梅菜', img: 'imgMuiChoiRaw' },
+          { id: 'oysterSauce', name: 'Oyster Sauce', cn: '蠔油', img: 'imgOysterSauce' }
+        ]
+      },
+      // Beef recipe - needs beef, broccoli, oyster sauce
+      {
+        required: ['beef', 'broccoli', 'oysterSauce'],
+        options: [
+          { id: 'beef', name: 'Beef', cn: '牛肉', img: 'imgBeefRaw' },
+          { id: 'broccoli', name: 'Broccoli', cn: '西蘭花', img: 'imgBroccoliRaw' },
+          { id: 'oysterSauce', name: 'Oyster Sauce', cn: '蠔油', img: 'imgOysterSauce' },
+          { id: 'tofu', name: 'Tofu', cn: '豆腐', img: 'imgTofuBox' },
+          { id: 'fish', name: 'Fish', cn: '魚', img: 'imgFishRaw' },
+          { id: 'garlic', name: 'Garlic', cn: '蒜頭', img: 'imgGarlic' }
+        ]
+      },
+      // Pork recipe - needs pork, mui choy
+      {
+        required: ['pork', 'muichoi'],
+        options: [
+          { id: 'pork', name: 'Pork', cn: '豬肉', img: 'imgPorkRaw' },
+          { id: 'muichoi', name: 'Mui Choy', cn: '梅菜', img: 'imgMuiChoiRaw' },
+          { id: 'tofu', name: 'Tofu', cn: '豆腐', img: 'imgTofuBox' },
+          { id: 'soySauce', name: 'Soy Sauce', cn: '生抽', img: 'imgSoySauce' },
+          { id: 'broccoli', name: 'Broccoli', cn: '西蘭花', img: 'imgBroccoliRaw' },
+          { id: 'greenOnion', name: 'Green Onion', cn: '蔥', img: 'imgGreenOnion' }
+        ]
+      }
+    ];
+    
+    function preload() {
+      // Page designs - from 頁面設計 folder
+      imgHomeDesign = loadImage('頁面設計/首頁設計.png');
+      imgMenuDesign = loadImage('頁面設計/目錄的設計.png');
+      imgQuotesDesign = loadImage('頁面設計/媽媽語錄的設計.png');
+      imgCookingDesign = loadImage('頁面設計/烹飪頁面的設計.png');
+      
+      // Cooking step backgrounds - from 烹飪頁面設計 folder
+      imgCuttingBg = loadImage('烹飪頁面設計/切菜頁面的背景.png');
+      imgCookingBg = loadImage('烹飪頁面設計/煮食爐頁面背景.png');
+      imgMixingBg = loadImage('烹飪頁面設計/攪拌碗頁面的背景.png');
+      
+      // Old backgrounds (from images folder)
+      imgHome = loadImage('humn4037 final visual/首頁.png');
+      imgMenu = loadImage('humn4037 final visual/目錄.png');
+      imgKitchen = loadImage('humn4037 final visual/廚房.png');
+      imgQuotes = loadImage('humn4037 final visual/語錄.png');
+      
+      // Ingredient images - from images folder
+      imgTofuBox = loadImage('humn4037 final visual/豆腐盒.png');
+      imgTofuRaw = loadImage('humn4037 final visual/還沒有切的豆腐.png');
+      imgTofuSliced = loadImage('humn4037 final visual/一塊切出來的豆腐.png');
+      imgTofuAllSliced = loadImage('humn4037 final visual/切好的豆腐.png');
+      imgTofuCooked = loadImage('humn4037 final visual/煎豆腐.png');
+      imgTofuFried = loadImage('humn4037 final visual/煎好的豆腐.png');
+      imgFishRaw = loadImage('humn4037 final visual/還沒有蒸的魚.png');
+      imgFishCooked = loadImage('humn4037 final visual/蒸魚.png');
+      imgBeefRaw = loadImage('humn4037 final visual/還沒有切的牛肉.png');
+      imgBeefPiece = loadImage('humn4037 final visual/一塊切出來的牛肉瓶.png');
+      imgBeefSliced = loadImage('humn4037 final visual/切好的牛肉片.png');
+      imgBroccoliRaw = loadImage('humn4037 final visual/還沒有切的西蘭花.png');
+      imgBroccoliChopped = loadImage('humn4037 final visual/切成一小塊的西蘭花.png');
+      imgBroccoliPile = loadImage('humn4037 final visual/切好了的一堆西蘭花.png');
+      imgBeefCooked = loadImage('humn4037 final visual/西蘭花牛肉.png');
+      imgPorkRaw = loadImage('humn4037 final visual/還沒有切的豬五花肉.png');
+      imgPorkChopped = loadImage('humn4037 final visual/切好的豬肉末.png');
+      imgMuiChoiRaw = loadImage('humn4037 final visual/還沒有切的梅菜.png');
+      imgMuiChoiChopped = loadImage('humn4037 final visual/切碎了的梅菜.png');
+      imgPorkMixed = loadImage('humn4037 final visual/混了梅菜的豬肉末.png');
+      imgPorkPattyRaw = loadImage('humn4037 final visual/準備拿去蒸的梅菜肉餅.png');
+      imgPorkPattyCooked = loadImage('humn4037 final visual/梅菜肉餅.png');
+      imgPorkPattyPlate = loadImage('humn4037 final visual/準備蒸的肉餅盤子.png');
+      
+      // Kitchen tools - from images folder
+      imgPan = loadImage('humn4037 final visual/平底鍋.png');
+      imgWok = loadImage('humn4037 final visual/炒鍋.png');
+      imgSteamer = loadImage('humn4037 final visual/蒸籠.png');
+      imgSteamerLid = loadImage('humn4037 final visual/蒸籠蓋子.png');
+      imgStove = loadImage('humn4037 final visual/煤氣單頭爐.png');
+      imgCuttingBoard = loadImage('humn4037 final visual/砧板.png');
+      imgKnife = loadImage('humn4037 final visual/菜刀.png');
+      imgBowl = loadImage('humn4037 final visual/攪拌碗.png');
+      imgSpatula = loadImage('humn4037 final visual/鍋鏟.png');
+      imgPlate = loadImage('humn4037 final visual/盤子.png');
+      
+      // Seasonings - from images folder
+      imgSoySauce = loadImage('humn4037 final visual/生抽.png');
+      imgOysterSauce = loadImage('humn4037 final visual/蠔油.png');
+      
+      // Garnishes - from images folder
+      imgGarlic = loadImage('humn4037 final visual/一顆蒜頭.png');
+      imgMincedGarlic = loadImage('humn4037 final visual/蒜末.png');
+      imgGreenOnion = loadImage('humn4037 final visual/一根蔥.png');
+      imgGreenOnionChopped = loadImage('humn4037 final visual/蔥花.png');
+      imgCoriander = loadImage('humn4037 final visual/香菜.png');
+      
+      // Final dish images
+      imgFinalTofu = loadImage('humn4037 final visual/結束豆腐.png');
+      imgFinalFish = loadImage('humn4037 final visual/結束蒸魚.png');
+      imgFinalBeef = loadImage('humn4037 final visual/結束西蘭花.png');
+      imgFinalPork = loadImage('humn4037 final visual/結束肉餅.png');
+      imgMumNote = loadImage('humn4037 final visual/媽媽的留言更新版.png');
+      bgMusic = loadSound('audio/background_music.mp3');
+      sndClick = loadSound('audio/click.mp3');
+      sndChopBeef = loadSound('audio/chop_beef.mp3');
+      sndChopVeggie = loadSound('audio/chop_veggie.mp3');
+      sndChopMuichoi = loadSound('audio/chop_muichoi.mp3');
+      sndFlip = loadSound('audio/flip.mp3');
+      sndMix = loadSound('audio/mix.mp3');
+      sndPour = loadSound('audio/pour.mp3');
+      sndSizzle = loadSound('audio/sizzle.mp3');
+      sndSteam = loadSound('audio/steam.mp3');
+      sndToss = loadSound('audio/toss.mp3');
+      sndPageFlip = loadSound('audio/page_flip.mp3');
+      sndComplete = loadSound('audio/complete.mp3');
+      sndSuccess = loadSound('audio/success.mp3');
+      sndPop = loadSound('audio/pop.mp3');
+      sndError = loadSound('audio/error.mp3');
+      sndLidClose = loadSound('audio/lid close.mp3');
+      sndTypewriter = loadSound('audio/typewriter.mp3');
+      sndWokSizzle = loadSound('audio/wok_sizzle.mp3');
+      sndScaleFish = loadSound('audio/scale_fish.mp3');
+      sndChoppingPork = loadSound('audio/chopping_pork.mp3');
+    }
+    
+    function setup() {
+      // Create full screen canvas
+      createCanvas(windowWidth, windowHeight).parent('game-container');
+      textFont('Patrick Hand');
+      textAlign(CENTER, CENTER);
+      rectMode(CENTER);
+      imageMode(CENTER);
+      noSmooth();
+      setInterval(() => cursorOn = !cursorOn, 500);
+      initSfxPlayers();
+    }
+    
+    function windowResized() {
+      resizeCanvas(windowWidth, windowHeight);
+    }
+    
+    function draw() {
+      drawBackground();
+      
+      if (isTransitioning) {
+        drawTransition();
+        return;
+      }
+      
+      if (gameState === 'opening') drawOpening();
+      else if (gameState === 'story') drawStory();
+      else if (gameState === 'menu') drawMenu();
+      else if (gameState === 'recipe') drawRecipe();
+      else if (gameState === 'final') drawFinal();
+      
+      drawParticles();
+      drawSteam();
+    }
+    
+    function drawBackground() {
+      background(255, 248, 231);
+      
+      push();
+      noStroke();
+      for (let i = 0; i < 50; i++) {
+        fill(139, 90, 43, 3);
+        let x = (frameCount * 0.5 + i * 234) % width;
+        let y = (frameCount * 0.3 + i * 123) % height;
+        ellipse(x, y, random(2, 5));
+      }
+      pop();
+      
+      push();
+      noFill();
+      for (let i = 0; i < 100; i++) {
+        stroke(139, 90, 43, i * 0.3);
+        strokeWeight(2);
+        rect(width/2, height/2, width - i * 8, height - i * 6);
+      }
+      pop();
+    }
+    
+    // ==================== OPENING ====================
+    function drawOpening() {
+      // Debug - show image status
+      if (frameCount % 60 === 0) {
+        console.log('imgHomeDesign:', typeof imgHomeDesign, imgHomeDesign ? imgHomeDesign.width : 'null');
+      }
+      
+      // Draw home page design as full background - cover entire screen
+      push();
+      imageMode(CORNER);
+      
+      // Fill background first to avoid any black bars
+      background(255, 248, 231);
+      
+      // Draw the image - p5.js will handle loading
+      try {
+        if (imgHomeDesign && imgHomeDesign.width > 0) {
+          let scaleX = width / imgHomeDesign.width;
+          let scaleY = height / imgHomeDesign.height;
+          let scale = max(scaleX, scaleY);
+          let w = imgHomeDesign.width * scale;
+          let h = imgHomeDesign.height * scale;
+          let x = (width - w) / 2;
+          let y = (height - h) / 2;
+          image(imgHomeDesign, x, y, w, h);
+        } else if (imgHomeDesign) {
+          // Image exists but may not be fully loaded yet
+          fill(139, 90, 43);
+          textSize(24);
+          text("Loading...", width/2, height/2);
+        } else {
+          fill(200, 50, 50);
+          textSize(24);
+          text("Image not found", width/2, height/2);
+        }
+      } catch(e) {
+        console.error('Error drawing image:', e);
+      }
+      pop();
+      
+      // Start button at bottom
+      push();
+      translate(width/2, height - 100);
+      let btnW = 220;
+      let btnH = 60;
+      let hover = dist(mouseX, mouseY, width/2, height - 100) < btnH/2 + 10;
+      
+      // Button shadow
+      if (hover) {
+        push();
+        translate(4, 4);
+        fill(0, 0, 0, 40);
+        noStroke();
+        rect(0, 0, btnW, btnH, 15);
+        pop();
+      }
+      
+      // Button with warm color matching the design
+      fill(hover ? 255 : 250, hover ? 200 : 220, 150, 240);
+      stroke(139, 90, 43);
+      strokeWeight(3);
+      rect(0, 0, btnW, btnH, 15);
+      
+      // Button text
+      fill(80, 50, 30);
+      noStroke();
+      textSize(28);
+      textStyle(BOLD);
+      text("Start Cooking", 0, 0);
+      textStyle(NORMAL);
+      
+      pop();
+    }
+    
+    function drawFullKitchenBackground() {
+      // Draw kitchen as full background - cover entire screen
+      push();
+      imageMode(CORNER);
+      
+      // Fill background first
+      background(255, 248, 231);
+      
+      if (imgKitchen && imgKitchen.width > 0) {
+        // Calculate scale to cover entire screen
+        let scaleX = width / imgKitchen.width;
+        let scaleY = height / imgKitchen.height;
+        let scale = max(scaleX, scaleY);
+        
+        let w = imgKitchen.width * scale;
+        let h = imgKitchen.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        
+        image(imgKitchen, x, y, w, h);
+      }
+      pop();
+    }
+    
+    // ==================== STORY ====================
+    function drawStory() {
+      // Draw quotes page design as full background - cover entire screen
+      push();
+      imageMode(CORNER);
+      
+      // Fill background first
+      background(255, 248, 231);
+      
+      if (imgQuotesDesign && imgQuotesDesign.width > 0) {
+        // Calculate scale to cover entire screen
+        let scaleX = width / imgQuotesDesign.width;
+        let scaleY = height / imgQuotesDesign.height;
+        let scale = max(scaleX, scaleY);
+        
+        let w = imgQuotesDesign.width * scale;
+        let h = imgQuotesDesign.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        
+        image(imgQuotesDesign, x, y, w, h);
+      }
+      pop();
+      
+      // Text area - positioned on the notebook paper (center)
+      push();
+      translate(width * 0.50, height/2 + 20);
+      
+      // Typewriter effect
+      if (millis() - lastTypeTime > storyTypingSpeed && storyCharIndex < fullStoryText.length) {
+        storyText += fullStoryText[storyCharIndex];
+        storyCharIndex++;
+        lastTypeTime = millis();
+        // Play typewriter sound continuously during typing, rate-limited to avoid audio glitches
+        if (sfxPlayers['sndTypewriter'] && millis() - lastTypewriterSoundTime > 50) {
+          let t = sfxPlayers['sndTypewriter'];
+          t.volume = 0.8;
+          t.currentTime = 0;
+          t.play().catch(() => {});
+          lastTypewriterSoundTime = millis();
+        }
+      }
+      
+      if (storyCharIndex >= fullStoryText.length) {
+        storyComplete = true;
+        if (sfxPlayers['sndTypewriter']) {
+          sfxPlayers['sndTypewriter'].pause();
+          sfxPlayers['sndTypewriter'].currentTime = 0;
+        }
+      }
+      
+      // Draw text on the notebook paper area
+      fill(60, 50, 40);
+      textAlign(LEFT, TOP);
+      textSize(22);
+      textFont('Patrick Hand');
+      
+      let displayText = storyText;
+      if (cursorOn && !storyComplete) {
+        displayText += "|";
+      }
+      
+      // Text area - positioned on the notebook paper (moved 68% to the right, 10% up)
+      text(displayText, 0, -250, 360);
+      textAlign(CENTER, CENTER);
+      
+      pop();
+      
+      // Continue hint at bottom
+      if (storyComplete) {
+        push();
+        translate(width/2, height - 80);
+        let btnPulse = 1 + sin(millis() * 0.008) * 0.05;
+        scale(btnPulse);
+        
+        // Button with warm color
+        fill(255, 220, 150);
+        stroke(139, 90, 43);
+        strokeWeight(2);
+        rect(0, 0, 200, 50, 12);
+        
+        fill(80, 50, 30);
+        noStroke();
+        textSize(20);
+        text("See Recipes →", 0, 0);
+        pop();
+      } else {
+        // Typing hint
+        push();
+        translate(width/2, height - 50);
+        fill(100, 80, 70);
+        textSize(16);
+        text("Mum is writing...", 0, 0);
+        pop();
+      }
+    }
+    
+    // ==================== MENU ====================
+    function drawMenu() {
+      // Draw menu page design as full background - cover entire screen
+      push();
+      imageMode(CORNER);
+      
+      // Fill background first
+      background(255, 248, 231);
+      
+      if (imgMenuDesign && imgMenuDesign.width > 0) {
+        // Calculate scale to cover entire screen
+        let scaleX = width / imgMenuDesign.width;
+        let scaleY = height / imgMenuDesign.height;
+        let scale = max(scaleX, scaleY);
+        
+        let w = imgMenuDesign.width * scale;
+        let h = imgMenuDesign.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        
+        image(imgMenuDesign, x, y, w, h);
+      }
+      pop();
+      
+      // Dish name buttons - positioned around each dish image per user request
+      // Layout: Top-Left=Tofu, Top-Right=Fish, Bottom-Right=Beef, Bottom-Left=Pork
+      let dishButtons = [
+        { 
+          name: 'Fried Tofu', 
+          cn: '煎豆腐', 
+          recipeIdx: 0,
+          pos: [-180, -60]    // Moved down 10% more
+        },
+        { 
+          name: 'Steamed Fish', 
+          cn: '清蒸魚', 
+          recipeIdx: 1,
+          pos: [160, -225]    // Left 10%, up 55% more
+        },
+        { 
+          name: 'Broccoli Beef', 
+          cn: '西蘭花牛肉', 
+          recipeIdx: 2,
+          pos: [130, 50]      // Up 200% (200 pixels)
+        },
+        { 
+          name: 'Pork Patty', 
+          cn: '梅菜蒸肉餅', 
+          recipeIdx: 3,
+          pos: [-180, 250]    // Positioned below the pork patty image (left-bottom)
+        }
+      ];
+      
+      for (let i = 0; i < dishButtons.length; i++) {
+        let btn = dishButtons[i];
+        let centerX = width/2 + btn.pos[0];
+        let centerY = height/2 + btn.pos[1];
+        let hover = dist(mouseX, mouseY, centerX, centerY) < 60;
+        let isCompleted = completedRecipes[i];
+        
+        push();
+        translate(centerX, centerY);
+        
+        // Button background
+        if (hover) {
+          drawingContext.shadowBlur = 15;
+          drawingContext.shadowColor = 'rgba(0,0,0,0.2)';
+          fill(255, 240, 200);
+        } else {
+          fill(isCompleted ? [255, 245, 200] : [255, 250, 240], 200);
+        }
+        
+        stroke(isCompleted ? [107, 203, 119] : [139, 90, 43], 2);
+        strokeWeight(2);
+        rect(0, 0, 200, 70, 10);
+        drawingContext.shadowBlur = 0;
+        
+        // English name
+        fill(60, 50, 40);
+        noStroke();
+        textSize(18);
+        textStyle(BOLD);
+        text(btn.name, 0, -10);
+        textStyle(NORMAL);
+        
+        // Chinese name
+        textFont('ZCOOL KuaiLe');
+        textSize(16);
+        fill(100, 70, 60);
+        text(btn.cn, 0, 18);
+        textFont('Patrick Hand');
+        
+        // Add checkmark if completed
+        if (isCompleted) {
+          push();
+          translate(85, -25);
+          fill(107, 203, 119);
+          noStroke();
+          ellipse(0, 0, 20);
+          stroke(255);
+          strokeWeight(2);
+          line(-4, 0, -1, 4);
+          line(-1, 4, 6, -5);
+          pop();
+        }
+        
+        pop();
+      }
+      
+      // Back to letter button at bottom left
+      push();
+      translate(100, height - 60);
+      let backHover = dist(mouseX, mouseY, 100, height - 60) < 50;
+      
+      fill(backHover ? 255 : 250, 245, 220, 240);
+      stroke(139, 90, 43);
+      strokeWeight(2);
+      rect(0, 0, 130, 45, 10);
+      
+      fill(80, 50, 30);
+      noStroke();
+      textSize(18);
+      text("← Back", 0, 0);
+      pop();
+      
+      // Check if all recipes are completed - show special button
+      let allCompleted = completedRecipes.every(r => r);
+      if (allCompleted) {
+        push();
+        translate(width/2, height - 60);
+        let finalHover = dist(mouseX, mouseY, width/2, height - 60) < 50;
+        
+        // Pulsing effect
+        let pulse = 1 + sin(millis() * 0.008) * 0.05;
+        scale(pulse);
+        
+        if (finalHover) {
+          drawingContext.shadowBlur = 20;
+          drawingContext.shadowColor = 'rgba(255, 182, 193, 0.6)';
+          fill(255, 200, 200);
+        } else {
+          fill(255, 182, 193);
+        }
+        
+        stroke(180, 100, 100);
+        strokeWeight(3);
+        rect(0, 0, 280, 55, 15);
+        drawingContext.shadowBlur = 0;
+        
+        fill(80, 40, 40);
+        noStroke();
+        textSize(20);
+        text("💌 Read Mum's Letter", 0, 0);
+        pop();
+      }
+    }
+    
+    // ==================== RECIPE GAME ====================
+    function drawRecipe() {
+      let r = recipes[recipeIndex];
+      
+      // Draw appropriate background based on step
+      push();
+      imageMode(CORNER);
+      
+      // Fill background first
+      background(255, 248, 231);
+      
+      // Step 1 (Prepare) has its own background
+      // Step 5 (Complete) uses final images as background
+      // Others use cooking design
+      if (step === 5 || (recipeIndex === 1 && step === 3)) {
+        // Completion pages - use final images as background
+        let finalImg = null;
+        if (recipeIndex === 0) finalImg = imgFinalTofu;
+        else if (recipeIndex === 1) finalImg = imgFinalFish;
+        else if (recipeIndex === 2) finalImg = imgFinalBeef;
+        else if (recipeIndex === 3) finalImg = imgFinalPork;
+        
+        if (finalImg && finalImg.width > 0) {
+          let scale = max(width / finalImg.width, height / finalImg.height);
+          let w = finalImg.width * scale;
+          let h = finalImg.height * scale;
+          let x = (width - w) / 2;
+          let y = (height - h) / 2;
+          image(finalImg, x, y, w, h);
+        }
+      } else if (step !== 1) {
+        if (imgCookingDesign && imgCookingDesign.width > 0) {
+          // Calculate scale to cover entire screen
+          let scaleX = width / imgCookingDesign.width;
+          let scaleY = height / imgCookingDesign.height;
+          let scale = max(scaleX, scaleY);
+          
+          let w = imgCookingDesign.width * scale;
+          let h = imgCookingDesign.height * scale;
+          let x = (width - w) / 2;
+          let y = (height - h) / 2;
+          
+          image(imgCookingDesign, x, y, w, h);
+        }
+      }
+      pop();
+      
+      // Back to menu button (top left)
+      push();
+      translate(80, 50);
+      let menuHover = dist(mouseX, mouseY, 80, 50) < 50;
+      // Add shadow for completion pages
+      if (step === 5) {
+        drawingContext.shadowBlur = 10;
+        drawingContext.shadowColor = 'rgba(0, 0, 0, 0.5)';
+      }
+      fill(menuHover ? 255 : 250, 245, 220, 240);
+      stroke(139, 90, 43);
+      strokeWeight(2);
+      rect(0, 0, 100, 40, 8);
+      drawingContext.shadowBlur = 0;
+      fill(80, 50, 30);
+      noStroke();
+      textSize(16);
+      text("← Menu", 0, 0);
+      pop();
+      
+      // Recipe title - positioned on the notebook
+      push();
+      translate(width/2, 80);
+      
+      // Add shadow for completion pages
+      if (step === 5) {
+        drawingContext.shadowBlur = 15;
+        drawingContext.shadowColor = 'rgba(0, 0, 0, 0.6)';
+      }
+      fill(60, 50, 40);
+      textSize(36);
+      textStyle(BOLD);
+      text(r.name, 0, -10);
+      textStyle(NORMAL);
+      drawingContext.shadowBlur = 0;
+      
+      pop();
+      
+      // Progress indicators - on the notebook lines
+      // Skip for completion pages
+      if (step !== 5 && step !== 0 && !(recipeIndex === 1 && step === 3)) {
+        push();
+        translate(width/2 - 150, 130);
+        let stepLabels = (recipeIndex === 2) ? beefSteps : (recipeIndex === 1) ? fishSteps : steps;
+        for (let i = 0; i < 6; i++) {
+          let x = i * 60;
+          
+          if (i < 5) {
+            stroke(180, 170, 150);
+            strokeWeight(3);
+            if (i < step) stroke(107, 203, 119);
+            line(x + 15, 0, x + 45, 0);
+          }
+          
+          if (i < step) {
+            fill(107, 203, 119);
+            stroke(60, 50, 40);
+          } else if (i === step) {
+            let pulse = 1 + sin(millis() * 0.008) * 0.15;
+            push();
+            translate(x, 0);
+            scale(pulse);
+            fill(255, 200, 100);
+            stroke(60, 50, 40);
+            ellipse(0, 0, 28);
+            pop();
+            
+            drawingContext.shadowBlur = 15;
+            drawingContext.shadowColor = 'rgba(255, 200, 100, 0.5)';
+            fill(255, 200, 100);
+            ellipse(x, 0, 26);
+            drawingContext.shadowBlur = 0;
+            continue;
+          } else {
+            fill(220, 215, 200);
+            stroke(180, 170, 150);
+          }
+          strokeWeight(2);
+          ellipse(x, 0, 26);
+          
+          if (i < step) {
+            stroke(255);
+            strokeWeight(3);
+            line(x - 5, 2, x - 2, 6);
+            line(x - 2, 6, x + 6, -4);
+          }
+        }
+        pop();
+        
+        // Step name
+        push();
+        fill(80, 60, 50);
+        textSize(20);
+        textStyle(BOLD);
+        let currentStepLabels = (recipeIndex === 2) ? beefSteps : (recipeIndex === 1) ? fishSteps : steps;
+        text(currentStepLabels[step], width/2, 165);
+        textStyle(NORMAL);
+        pop();
+      }
+      
+      // Main cooking area
+      if (step === 1) {
+        // Preparation step draws its own background
+        if (recipeIndex === 1) {
+          // Fish has special cutting step with scaling
+          drawFishCuttingStep();
+        } else if (recipeIndex === 2) {
+          // Beef Step 1: Cut Broccoli
+          drawBroccoliCuttingStep();
+        } else if (recipeIndex === 3) {
+          // Pork Step 1: Cut Pork
+          drawPorkCutting();
+        } else {
+          drawPreparationStep();
+        }
+      } else if (step === 2) {
+        // Step 2: Steamer for fish (includes soy sauce, spring onion, steamer, lid, steaming), Beef cutting for beef, Mui Choy cutting for pork, Cooking for tofu
+        if (recipeIndex === 1) {
+          drawFishCookingNew();
+        } else if (recipeIndex === 2) {
+          // Beef Step 2: Cut Beef
+          drawBeefCuttingNewStep();
+        } else if (recipeIndex === 3) {
+          // Pork Step 2: Cut Mui Choy
+          drawMuiChoiCutting();
+        } else {
+          // Cooking step draws its own background
+          if (recipeIndex === 0) drawTofuCooking();
+        }
+      } else if (step === 3) {
+        // Step 3: Complete for fish, Seasoning for beef, Mixing for pork, Seasoning for tofu
+        if (recipeIndex === 1) {
+          drawCompletion();
+        } else if (recipeIndex === 2) {
+          // Beef Step 3: Season (drag beef, pour oyster sauce)
+          drawBeefSeasoningNewStep();
+        } else if (recipeIndex === 3) {
+          // Pork Step 3: Mix ingredients
+          drawPorkMixingNew();
+        } else {
+          // Seasoning step - tofu uses cooking background
+          if (recipeIndex === 0) drawTofuSeasoning();
+        }
+      } else if (step === 4) {
+        // Step 4: Cooking for beef, Cooking for pork, Garnish for tofu
+        if (recipeIndex === 2) {
+          // Beef Step 4: Cook with wok and spatula
+          drawBeefCookingNewStep();
+        } else if (recipeIndex === 3) {
+          // Pork Step 4: Cook with steamer
+          drawPorkCookingNew();
+        } else {
+          // Garnish step - tofu uses cooking background with draggable garnish
+          if (recipeIndex === 0) drawTofuGarnish();
+        }
+      } else {
+        if (step === 0) {
+          push();
+          translate(width/2, height/2 + 50);
+          drawStep0(r);
+          pop();
+        } else {
+          // Step 5 - Completion (drawCompletion handles its own positioning)
+          drawCompletion();
+        }
+      }
+      
+      // Navigation buttons at bottom
+      // Add shadow to buttons for completion pages
+      if (step === 5) {
+        drawingContext.shadowBlur = 15;
+        drawingContext.shadowColor = 'rgba(0, 0, 0, 0.5)';
+      }
+      
+      let canGoBack = step > 0;
+      let canProceed = checkCanProceed();
+      
+      drawEnhancedButton(120, height - 70, "← Back", canGoBack ? color(255, 220, 150) : color(220), canGoBack);
+      
+      let nextText = step >= 5 ? "Done ✓" : "Next →";
+      let nextColor = step >= 5 ? color(107, 203, 119) : (canProceed ? color(255, 220, 150) : color(200));
+      drawEnhancedButton(width - 120, height - 70, nextText, nextColor, canProceed || step >= 5);
+      
+      drawingContext.shadowBlur = 0;
+    }
+    
+    function drawStep0(r) {
+      // Initialize ingredient selection if not already done
+      if (ingredientSelection.allIngredients.length === 0) {
+        initIngredientSelection();
+      }
+      
+      let config = recipeIngredients[recipeIndex];
+      let selectedCount = ingredientSelection.selected.length;
+      let requiredCount = config.required.length;
+      
+      // Title
+      push();
+      translate(0, -250);
+      fill(60, 50, 40);
+      textSize(28);
+      textStyle(BOLD);
+      text("Select Ingredients", 0, 0);
+      textStyle(NORMAL);
+      textSize(16);
+      fill(100, 80, 70);
+      text(`Select the ingredients you need for ${r.name}`, 0, 30);
+      pop();
+      
+      // Show required ingredients list - positioned on the right side
+      push();
+      translate(250, -290);
+      fill(60, 50, 40);
+      textSize(16);
+      textStyle(BOLD);
+      text("Required:", 0, 0);
+      textStyle(NORMAL);
+      
+      // List each required ingredient
+      for (let i = 0; i < config.required.length; i++) {
+        let reqId = config.required[i];
+        let ingredient = config.options.find(opt => opt.id === reqId);
+        let isSelected = ingredientSelection.selected.includes(reqId);
+        
+        if (isSelected) {
+          fill(107, 203, 119);
+        } else {
+          fill(100, 80, 70);
+        }
+        textSize(15);
+        let checkmark = isSelected ? "✓ " : "• ";
+        text(checkmark + ingredient.name, 0, (i+1) * 28);
+      }
+      pop();
+      
+      // Progress indicator
+      push();
+      translate(0, -180);
+      fill(100, 80, 70);
+      textSize(18);
+      text(`${selectedCount}/${requiredCount} selected`, 0, 0);
+      // Checkmark if complete
+      if (selectedCount >= requiredCount) {
+        push();
+        translate(80, 0);
+        fill(107, 203, 119);
+        noStroke();
+        ellipse(0, 0, 25);
+        stroke(255);
+        strokeWeight(3);
+        line(-5, 0, -2, 5);
+        line(-2, 5, 8, -5);
+        pop();
+      }
+      pop();
+      
+      // Draw ingredient cards in a grid (2 rows x 3 columns)
+      let cols = 3;
+      let cardW = 140;
+      let cardH = 160;
+      let spacingX = 160;
+      let spacingY = 180;
+      let startX = -spacingX;
+      let startY = -80;
+      
+      for (let i = 0; i < config.options.length; i++) {
+        let col = i % cols;
+        let row = Math.floor(i / cols);
+        let x = startX + col * spacingX;
+        let y = startY + row * spacingY;
+        
+        let ingredient = config.options[i];
+        let isSelected = ingredientSelection.selected.includes(ingredient.id);
+        let isRequired = config.required.includes(ingredient.id);
+        // Map ingredient id to image variable
+        let img = null;
+        switch(ingredient.id) {
+          case 'tofu': img = imgTofuBox; break;
+          case 'soySauce': img = imgSoySauce; break;
+          case 'greenOnion': img = imgGreenOnion; break;
+          case 'beef': img = imgBeefRaw; break;
+          case 'broccoli': img = imgBroccoliRaw; break;
+          case 'garlic': img = imgGarlic; break;
+          case 'fish': img = imgFishRaw; break;
+          case 'pork': img = imgPorkRaw; break;
+          case 'muichoi': img = imgMuiChoiRaw; break;
+          case 'oysterSauce': img = imgOysterSauce; break;
+        }
+        
+        push();
+        translate(x, y);
+        
+        // Card background
+        if (isSelected) {
+          if (isRequired) {
+            // Correct selection - green glow
+            drawingContext.shadowBlur = 20;
+            drawingContext.shadowColor = 'rgba(107, 203, 119, 0.6)';
+            fill(200, 245, 200);
+          } else {
+            // Wrong selection - red glow
+            drawingContext.shadowBlur = 20;
+            drawingContext.shadowColor = 'rgba(255, 100, 100, 0.6)';
+            fill(255, 200, 200);
+          }
+        } else {
+          drawingContext.shadowBlur = 0;
+          fill(255, 250, 240);
+        }
+        
+        stroke(isSelected ? (isRequired ? 107 : 255) : 180, isSelected ? (isRequired ? 203 : 100) : 150, isSelected ? (isRequired ? 119 : 100) : 130);
+        strokeWeight(isSelected ? 3 : 2);
+        rect(0, 0, cardW, cardH, 12);
+        drawingContext.shadowBlur = 0;
+        
+        // Ingredient image
+        if (img && img.width > 0) {
+          push();
+          translate(0, -20);
+          let imgSize = 80;
+          image(img, 0, 0, imgSize, imgSize * (img.height / img.width));
+          pop();
+        }
+        
+        // Ingredient name
+        fill(60, 50, 40);
+        noStroke();
+        textSize(14);
+        text(ingredient.name, 0, 45);
+        
+        // Chinese name
+        textFont('ZCOOL KuaiLe');
+        fill(100, 70, 60);
+        textSize(12);
+        text(ingredient.cn, 0, 65);
+        textFont('Patrick Hand');
+        
+        // Selection indicator
+        if (isSelected) {
+          push();
+          translate(cardW/2 - 15, -cardH/2 + 15);
+          if (isRequired) {
+            fill(107, 203, 119);
+          } else {
+            fill(255, 100, 100);
+          }
+          noStroke();
+          ellipse(0, 0, 24);
+          fill(255);
+          textSize(14);
+          text(isRequired ? "✓" : "✗", 0, 1);
+          pop();
+        }
+        
+        pop();
+      }
+      
+      // Feedback message
+      if (selectedCount > 0) {
+        let correctCount = ingredientSelection.selected.filter(id => config.required.includes(id)).length;
+        push();
+        translate(0, 280);
+        if (correctCount === requiredCount && selectedCount === requiredCount) {
+          fill(107, 203, 119);
+          textSize(20);
+          text("Perfect! You found all the ingredients!", 0, 0);
+        } else if (selectedCount > requiredCount) {
+          fill(255, 100, 100);
+          textSize(18);
+          text("Too many ingredients selected. Click again to deselect.", 0, 0);
+        } else {
+          fill(100, 80, 70);
+          textSize(16);
+          text(`Keep going! ${correctCount}/${requiredCount} correct ingredients.`, 0, 0);
+        }
+        pop();
+      }
+    }
+    
+    function initIngredientSelection() {
+      ingredientSelection.selected = [];
+      ingredientSelection.allIngredients = recipeIngredients[recipeIndex].options;
+    }
+    
+    // ==================== DRAWING HELPERS ====================
+    function drawCornerPattern(x, y, flip) {
+      push();
+      translate(x, y);
+      scale(flip, 1);
+      noFill();
+      stroke(180, 120, 130);
+      strokeWeight(2);
+      arc(0, 0, 40, 40, 0, PI/2);
+      arc(0, 0, 25, 25, 0, PI/2);
+      line(0, 0, 15, 0);
+      line(0, 0, 0, 15);
+      pop();
+    }
+    
+    function drawSparkles(cx, cy, radius) {
+      push();
+      noStroke();
+      for (let i = 0; i < 6; i++) {
+        let angle = (millis() * 0.001 + i * PI/3);
+        let x = cx + cos(angle) * radius;
+        let y = cy + sin(angle) * radius;
+        let size = 3 + sin(millis() * 0.003 + i) * 2;
+        fill(255, 217, 61, 200);
+        drawStar(x, y, size);
+      }
+      pop();
+    }
+    
+    function drawStar(x, y, size) {
+      push();
+      translate(x, y);
+      beginShape();
+      for (let i = 0; i < 10; i++) {
+        let angle = i * PI / 5 - PI/2;
+        let r = i % 2 === 0 ? size : size * 0.4;
+        vertex(cos(angle) * r, sin(angle) * r);
+      }
+      endShape(CLOSE);
+      pop();
+    }
+    
+    function drawMumHand(x, y) {
+      push();
+      translate(x, y);
+      let tx = sin(millis() * 0.003) * 6;
+      fill(245, 198, 165);
+      stroke(44, 51, 51);
+      strokeWeight(2);
+      ellipse(45 + tx, 0, 50, 62);
+      ellipse(28 + tx, -22, 14, 24);
+      ellipse(40 + tx, -28, 14, 26);
+      ellipse(60 + tx, -15, 12, 20);
+      if (tx > 3) {
+        push();
+        translate(85, -40);
+        let heartScale = 1 + sin(millis() * 0.01) * 0.1;
+        scale(heartScale);
+        fill(255, 107, 157);
+        noStroke();
+        drawHeart(0, 0, 20);
+        pop();
+      }
+      pop();
+    }
+    
+    function drawHeart(x, y, s) {
+      push();
+      translate(x, y);
+      beginShape();
+      vertex(0, s*0.3);
+      bezierVertex(-s*0.5, -s*0.3, -s, s*0.2, 0, s);
+      bezierVertex(s, s*0.2, s*0.5, -s*0.3, 0, s*0.3);
+      endShape(CLOSE);
+      fill(255, 200);
+      noStroke();
+      ellipse(-s*0.2, -s*0.1, s*0.25, s*0.15);
+      pop();
+    }
+    
+    // ==================== PREPARATION ====================
+    function drawPreparationStep() {
+      // Debug
+      console.log('drawPreparationStep - imgCuttingBg:', imgCuttingBg ? 'exists' : 'null', 'width:', imgCuttingBg ? imgCuttingBg.width : 0);
+      
+      // Draw cutting background - fullscreen
+      push();
+      imageMode(CORNER);
+      if (imgCuttingBg && imgCuttingBg.width > 0) {
+        let scale = max(width / imgCuttingBg.width, height / imgCuttingBg.height);
+        let w = imgCuttingBg.width * scale;
+        let h = imgCuttingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCuttingBg, x, y, w, h);
+        console.log('Drawing cutting bg at:', x, y, w, h);
+      } else {
+        console.error('imgCuttingBg not loaded or width is 0');
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      // Draw ingredients based on recipe and cutting state
+      if (recipeIndex === 0) {
+        // Tofu cutting progression
+        drawTofuCutting();
+      } else if (recipeIndex === 1) {
+        // Fish - no cutting needed, just place on board
+        if (imgFishRaw) {
+          image(imgFishRaw, 0, 20, 220, 160);
+        }
+        fill(44, 51, 51);
+        textSize(18);
+        text("Fish is ready for steaming!", 0, 130);
+      } else if (recipeIndex === 2) {
+        // Beef and Broccoli cutting
+        drawBeefBroccoliCutting();
+      } else if (recipeIndex === 3) {
+        // Pork and Mui Choi cutting
+        drawPorkMuiChoiCutting();
+      }
+      
+      pop();
+      
+      // Draw knife that follows mouse - height 180+, centered on mouse
+      push();
+      imageMode(CENTER);
+      translate(mouseX, mouseY);
+      if (imgKnife) {
+        let knifeH = 180;
+        let knifeW = knifeH * (imgKnife.width / imgKnife.height);
+        image(imgKnife, 0, 0, knifeW, knifeH);
+      }
+      imageMode(CORNER);
+      pop();
+      
+      // Instructions - moved to top with improved styling
+      if (recipeIndex === 0 && !cutStates.tofu.complete) {
+        // Text centered above progress bar
+        push();
+        translate(width/2, 110 - height * 0.05);
+        let tofu_progress = min(cutStates.tofu.clicks / 5, 1);
+        
+        // Text - "Click to cut tofu!"
+        fill(44, 51, 51);
+        noStroke();
+        textSize(18);
+        textStyle(BOLD);
+        text("Click to cut tofu!", 0, 0);
+        
+        // Percentage text
+        textSize(14);
+        textStyle(NORMAL);
+        text(floor(tofu_progress * 100) + "% complete", 0, 28);
+        pop();
+        
+        // Progress bar on the right side
+        push();
+        translate(width/2 + width * 0.15, 150);
+        let barW = 300;
+        let barH = 20;
+        
+        // Progress bar
+        fill(220, 220, 220);
+        stroke(150);
+        strokeWeight(2);
+        rect(-barW/2, 0, barW, barH, 8);
+        fill(255, 180, 100);
+        noStroke();
+        rect(-barW/2, 0, barW * tofu_progress, barH, 8);
+        
+        pop();
+      } else if (recipeIndex === 2) {
+        // Beef recipe now has separate steps for broccoli (step 1) and beef (step 2)
+        // Instructions are handled in the individual step functions
+        if (cutStates.broccoli.complete && cutStates.beef.complete) {
+          push();
+          fill(44, 51, 51);
+          textSize(20);
+          textStyle(BOLD);
+          text("✓ All ingredients prepared! Click Next →", width/2, 40);
+          textStyle(NORMAL);
+          pop();
+        }
+      } else if (recipeIndex === 3 && (!cutStates.pork.complete || !cutStates.muichoi.complete)) {
+        push();
+        fill(44, 51, 51);
+        textSize(20);
+        textStyle(BOLD);
+        text("Click ingredients to chop them!", width/2, 40);
+        textStyle(NORMAL);
+        pop();
+      } else {
+        push();
+        translate(width/2, height/2 - 200);
+        fill(44, 51, 51);
+        textSize(20);
+        textStyle(BOLD);
+        text("✓ Preparation complete! Click Next →", 0, 0);
+        textStyle(NORMAL);
+        pop();
+      }
+    }
+    
+    // ==================== FISH CUTTING STEP (Step 1) ====================
+    function drawFishCuttingStep() {
+      // Draw cutting background - fullscreen
+      push();
+      imageMode(CORNER);
+      if (imgCuttingBg && imgCuttingBg.width > 0) {
+        let scale = max(width / imgCuttingBg.width, height / imgCuttingBg.height);
+        let w = imgCuttingBg.width * scale;
+        let h = imgCuttingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCuttingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      // Draw fish - height 350
+      if (imgFishRaw && imgFishRaw.width > 0) {
+        let fishH = 350;
+        let fishW = fishH * (imgFishRaw.width / imgFishRaw.height);
+        image(imgFishRaw, 0, 20, fishW, fishH);
+      }
+      
+      // Draw scaling dots (small white dots where user clicked)
+      for (let dot of cutStates.fish.scaleDots) {
+        push();
+        noStroke();
+        fill(255, 255, 255, 200);
+        ellipse(dot.x, dot.y, 10, 10);
+        fill(255, 255, 255, 120);
+        ellipse(dot.x, dot.y, 16, 16);
+        pop();
+      }
+      
+      // Draw Z-shape path if being drawn
+      if (cutStates.fish.currentPath && cutStates.fish.currentPath.length > 1) {
+        push();
+        stroke(255, 200, 100, 200);
+        strokeWeight(4);
+        noFill();
+        beginShape();
+        for (let p of cutStates.fish.currentPath) {
+          vertex(p.x, p.y);
+        }
+        endShape();
+        pop();
+      }
+      
+      pop();
+      
+      // Draw knife that follows mouse - height 180+
+      push();
+      imageMode(CENTER);
+      translate(mouseX, mouseY);
+      if (imgKnife) {
+        let knifeH = 180;
+        let knifeW = knifeH * (imgKnife.width / imgKnife.height);
+        image(imgKnife, 0, 0, knifeW, knifeH);
+      }
+      imageMode(CORNER);
+      pop();
+      
+      // Instructions - displayed at TOP of screen
+      push();
+      textAlign(CENTER, TOP);
+      fill(44, 51, 51);
+      textSize(22);
+      textStyle(BOLD);
+      if (!cutStates.fish.complete) {
+        // Show progress bar instead of count
+        let progress = cutStates.fish.progress;
+        let barW = 300;
+        let barH = 20;
+        let barCenterX = width/2 + width * 0.15;
+        let barX = barCenterX - barW/2;
+        let barY = 150;
+        let textY = 110 - height * 0.05;
+        
+        fill(44, 51, 51);
+        noStroke();
+        textSize(18);
+        textStyle(BOLD);
+        text("Draw Z-shapes on the fish to scale it!", width/2, textY);
+        textSize(14);
+        textStyle(NORMAL);
+        text(floor(progress * 100) + "%", width/2, textY + 28);
+        
+        fill(220, 220, 220);
+        noStroke();
+        rect(barX, barY, barW, barH, 8);
+        
+        fill(255, 180, 100);
+        rect(barX, barY, barW * progress, barH, 8);
+        
+        noFill();
+        stroke(100);
+        strokeWeight(2);
+        rect(barX, barY, barW, barH, 8);
+      } else {
+        fill(107, 203, 119);
+        text("✓ Fish scaled! Click Next →", width/2, 40);
+      }
+      pop();
+    }
+    
+    // ==================== FISH GARNISH STEP (Step 2 - New) ====================
+    function drawFishGarnishNew() {
+      // Draw cooking page design background
+      push();
+      imageMode(CORNER);
+      if (imgCookingDesign && imgCookingDesign.width > 0) {
+        let scaleX = width / imgCookingDesign.width;
+        let scaleY = height / imgCookingDesign.height;
+        let scale = max(scaleX, scaleY);
+        let w = imgCookingDesign.width * scale;
+        let h = imgCookingDesign.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCookingDesign, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      // Draw plate - height 400
+      if (imgPlate && imgPlate.width > 0) {
+        let plateH = 400;
+        let plateW = plateH * (imgPlate.width / imgPlate.height);
+        image(imgPlate, 0, 40, plateW, plateH);
+      }
+      
+      // Draw fish on plate - height 350
+      if (imgFishRaw && imgFishRaw.width > 0) {
+        let fishH = 350;
+        let fishW = fishH * (imgFishRaw.width / imgFishRaw.height);
+        image(imgFishRaw, 0, 30, fishW, fishH);
+      }
+      
+      // Draw soy sauce overlay if added
+      if (fishGame.soyAdded) {
+        push();
+        noStroke();
+        fill(60, 40, 20, 60);
+        ellipse(0, 50, 200, 80);
+        pop();
+      }
+      
+      // Draw placed green onions (allow overlapping)
+      if (fishDragState.placedOnions && fishDragState.placedOnions.length > 0) {
+        for (let onion of fishDragState.placedOnions) {
+          push();
+          translate(onion.x, onion.y);
+          if (imgGreenOnionChopped && imgGreenOnionChopped.width > 0) {
+            let h = 60;
+            let w = h * (imgGreenOnionChopped.width / imgGreenOnionChopped.height);
+            image(imgGreenOnionChopped, 0, 0, w, h);
+          }
+          pop();
+        }
+      }
+      
+      // Draw soy sauce bottle on left, rotated 90°, height 200
+      if (!fishGame.soyAdded) {
+        push();
+        translate(-280, 0);
+        rotate(HALF_PI);
+        if (imgSoySauce && imgSoySauce.width > 0) {
+          let soyH = 200;
+          let soyW = soyH * (imgSoySauce.width / imgSoySauce.height);
+          image(imgSoySauce, 0, 0, soyW, soyH);
+        }
+        pop();
+      }
+      
+      // Draw green onion on right
+      if (!fishDragState.draggingOnion && !fishGame.garnishAdded) {
+        push();
+        translate(400, 0);
+        if (imgGreenOnion && imgGreenOnion.width > 0) {
+          let onionH = 270;
+          let onionW = onionH * (imgGreenOnion.width / imgGreenOnion.height);
+          image(imgGreenOnion, 0, 0, onionW, onionH);
+        }
+        pop();
+      }
+      
+      // Draw draggable green onion if being dragged
+      if (fishDragState.draggingOnion) {
+        push();
+        translate(fishDragState.onionX, fishDragState.onionY);
+        if (imgGreenOnionChopped && imgGreenOnionChopped.width > 0) {
+          let h = 60;
+          let w = h * (imgGreenOnionChopped.width / imgGreenOnionChopped.height);
+          image(imgGreenOnionChopped, 0, 0, w, h);
+        }
+        pop();
+      }
+      
+      pop();
+      
+      // Instructions - displayed at TOP of screen
+      push();
+      textAlign(CENTER, TOP);
+      fill(44, 51, 51);
+      textSize(20);
+      textStyle(BOLD);
+      if (!fishGame.soyAdded) {
+        text("Click soy sauce to pour on fish!", width/2, 40);
+      } else if (!fishGame.garnishAdded) {
+        if (fishDragState.draggingOnion) {
+          text("Click on fish to place green onion!", width/2, 40);
+        } else {
+          text("Click green onion to pick up, click fish to place!", width/2, 40);
+        }
+      } else {
+        fill(107, 203, 119);
+        text("✓ Fish garnished! Click Next →", width/2, 40);
+      }
+      pop();
+    }
+    
+    // ==================== FISH COOKING STEP (Step 3 - New) ====================
+    function drawFishCookingNew() {
+      // Draw cooking stove background only (NO extra stove image)
+      push();
+      imageMode(CORNER);
+      if (imgCookingBg && imgCookingBg.width > 0) {
+        let scale = max(width / imgCookingBg.width, height / imgCookingBg.height);
+        let w = imgCookingBg.width * scale;
+        let h = imgCookingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCookingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      // Steamer is auto-placed in the center
+      let steamerX = 0;
+      let steamerY = 0;
+      
+      // Draw steamer (2x bigger than original)
+      push();
+      translate(steamerX, steamerY);
+      if (imgSteamer && imgSteamer.width > 0) {
+        image(imgSteamer, 0, 0, 720, 500);
+      }
+      
+      // Draw plate with prepared fish inside steamer (only when lid still on)
+      if (!fishDragState.lidRemoved && imgPlate && imgPlate.width > 0) {
+        image(imgPlate, 0, -20, 440, 340);
+      }
+      
+      // Draw prepared fish (with soy sauce and garnish)
+      if (!fishGame.fishCooked) {
+        if (imgFishRaw && imgFishRaw.width > 0) {
+          let fishH = 180;
+          let fishW = fishH * (imgFishRaw.width / imgFishRaw.height);
+          image(imgFishRaw, 0, -30, fishW, fishH);
+        }
+        
+        // Soy sauce overlay - only show after player clicks soy sauce
+        if (fishGame.soyAdded) {
+          push();
+          noStroke();
+          fill(60, 40, 20, 100);
+          ellipse(0, -10, 280, 120);
+          fill(60, 40, 20, 70);
+          ellipse(0, -10, 320, 160);
+          pop();
+        }
+        
+        // Placed green onions
+        if (fishDragState.placedOnions && fishDragState.placedOnions.length > 0) {
+          for (let onion of fishDragState.placedOnions) {
+            push();
+            translate(onion.x * 0.5, onion.y * 0.5 - 30);
+            if (imgGreenOnionChopped && imgGreenOnionChopped.width > 0) {
+              let h = 60;
+              let w = h * (imgGreenOnionChopped.width / imgGreenOnionChopped.height);
+              image(imgGreenOnionChopped, 0, 0, w, h);
+            }
+            pop();
+          }
+        }
+      } else {
+        // Cooked fish
+        if (imgFishCooked && imgFishCooked.width > 0) {
+          let fishH = 300;
+          let fishW = fishH * (imgFishCooked.width / imgFishCooked.height);
+          image(imgFishCooked, 0, -30, fishW, fishH);
+        }
+      }
+      pop(); // End steamer group
+      
+      // Draw soy sauce bottle on left (doesn't disappear after clicking)
+      push();
+      translate(-400, 0);
+      rotate(HALF_PI);
+      if (imgSoySauce && imgSoySauce.width > 0) {
+        let soyH = 150;
+        let soyW = soyH * (imgSoySauce.width / imgSoySauce.height);
+        image(imgSoySauce, 0, 0, soyW, soyH);
+      }
+      pop();
+      
+      // Draw spring onion on right (doesn't disappear after clicking)
+      if (!fishDragState.draggingOnion) {
+        push();
+        translate(450, 0);
+        if (imgGreenOnion && imgGreenOnion.width > 0) {
+          let onionH = 150;
+          let onionW = onionH * (imgGreenOnion.width / imgGreenOnion.height);
+          image(imgGreenOnion, 0, 0, onionW, onionH);
+        }
+        pop();
+      }
+      
+      // Draw lid on top of everything
+      if (!fishDragState.lidPlaced) {
+        let lidX = dragState.lidX;
+        let lidY = dragState.lidY;
+        
+        if (fishDragState.draggingLid) {
+          lidX = mouseX - width/2;
+          lidY = mouseY - (height/2 + 50);
+        }
+        
+        push();
+        translate(lidX, lidY);
+        if (imgSteamerLid && imgSteamerLid.width > 0) {
+          image(imgSteamerLid, 0, 0, 560, 320);
+        }
+        pop();
+      } else if (!fishDragState.lidRemoved) {
+        push();
+        translate(steamerX, steamerY);
+        if (imgSteamerLid && imgSteamerLid.width > 0) {
+          image(imgSteamerLid, 0, 0, 720, 500);
+        }
+        pop();
+
+        if (fishGame.isSteaming && !fishGame.fishCooked) {
+          let elapsed = (millis() - fishGame.timerStartTime) / 1000;
+          let remaining = max(0, 5 - elapsed);
+          let displaySeconds = remaining * 180;
+          let displayMins = Math.floor(displaySeconds / 60);
+          let displaySecs = Math.floor(displaySeconds % 60);
+
+          push();
+          translate(200, -100);
+          fill(255, 255, 255, 200);
+          stroke(44, 51, 51);
+          strokeWeight(2);
+          rect(0, 0, 100, 60, 10);
+
+          fill(44, 51, 51);
+          noStroke();
+          textSize(16);
+          text("Timer", 0, -15);
+          textSize(28);
+          textStyle(BOLD);
+          let timeStr = displayMins + ":" + (displaySecs < 10 ? "0" : "") + displaySecs;
+          text(timeStr, 0, 10);
+          textStyle(NORMAL);
+          pop();
+
+          if (frameCount % 5 === 0) {
+            addSteam(width/2 + steamerX, height/2 + 50 + steamerY - 50);
+          }
+
+          if (remaining <= 0) {
+            fishGame.fishCooked = true;
+            playSound(sndSuccess, 1.0);
+            addParticles(width/2 + steamerX, height/2 + 50 + steamerY - 50, [255, 200, 100], 20);
+          }
+        }
+
+        // Instruction text is now handled in the consolidated block below
+      }
+      
+      // Draw draggable spring onion if being dragged
+      if (fishDragState.draggingOnion) {
+        push();
+        translate(fishDragState.onionX, fishDragState.onionY);
+        if (imgGreenOnionChopped && imgGreenOnionChopped.width > 0) {
+          let h = 60;
+          let w = h * (imgGreenOnionChopped.width / imgGreenOnionChopped.height);
+          image(imgGreenOnionChopped, 0, 0, w, h);
+        }
+        pop();
+      }
+      
+      // Instructions - positioned above the steamer (matching tofu frying scene layout)
+      push();
+      translate(0, -320);
+      textAlign(CENTER, CENTER);
+      fill(44, 51, 51);
+      textSize(20);
+      textStyle(BOLD);
+      if (!fishGame.soyAdded) {
+        text("Click soy sauce to pour on fish!", 0, 0);
+      } else if (!fishGame.garnishAdded) {
+        text("Click spring onion to pick up, click fish to place!", 0, 0);
+      } else if (!fishDragState.lidPlaced) {
+        text("Drag the lid to cover the steamer!", 0, 0);
+      } else if (!fishGame.isSteaming && !fishGame.fishCooked) {
+        text("Click the lid to start steaming!", 0, 0);
+      } else if (fishGame.isSteaming && !fishGame.fishCooked) {
+        fill(255, 180, 100);
+        text("⏱ Steaming... wait for the timer!", 0, 0);
+      } else if (fishGame.fishCooked && !fishDragState.lidRemoved) {
+        text("Click the lid to remove it!", 0, 0);
+      } else if (fishDragState.lidRemoved) {
+        fill(107, 203, 119);
+        text("✓ Fish is cooked! Click Next →", 0, 0);
+      }
+      textStyle(NORMAL);
+      pop();
+      
+      pop(); // End main translate
+    }
+    
+    function drawTofuCutting() {
+      // Debug
+      console.log('drawTofuCutting - imgTofuRaw:', imgTofuRaw, 'width:', imgTofuRaw ? imgTofuRaw.width : 'null');
+      
+      let clicks = cutStates.tofu.clicks;
+      
+      if (clicks === 0) {
+        // Whole tofu - height 380
+        if (imgTofuRaw) {
+          let h = 380;
+          let w = h * (imgTofuRaw.width / imgTofuRaw.height);
+          image(imgTofuRaw, 0, 0, w, h);
+        } else {
+          console.error('imgTofuRaw is null/undefined');
+        }
+      } else if (clicks < 5) {
+        // Show 1 sliced piece per click
+        if (imgTofuRaw) {
+          // Remaining whole tofu (shrinking) - height 380 base
+          push();
+          tint(255, 255 - clicks * 40);
+          let h = 380 - clicks * 35;
+          let w = h * (imgTofuRaw.width / imgTofuRaw.height);
+          image(imgTofuRaw, -30, -10, w, h);
+          pop();
+        }
+        // Show sliced pieces - height 250
+        if (imgTofuSliced) {
+          for (let i = 0; i < clicks; i++) {
+            let offsetX = -60 + i * 40;
+            let offsetY = 20 + (i % 2) * 15;
+            let h = 250;
+            let w = h * (imgTofuSliced.width / imgTofuSliced.height);
+            image(imgTofuSliced, offsetX, offsetY, w, h);
+          }
+        }
+      } else {
+        // All sliced - height 380
+        cutStates.tofu.complete = true;
+        if (imgTofuAllSliced) {
+          let h = 380;
+          let w = h * (imgTofuAllSliced.width / imgTofuAllSliced.height);
+          image(imgTofuAllSliced, 0, 10, w, h);
+        }
+      }
+    }
+    
+    // ==================== BEEF RECIPE NEW STEPS ====================
+    
+    // Step 1: Cut Broccoli
+    function drawBroccoliCuttingStep() {
+      // Draw cutting background
+      push();
+      imageMode(CORNER);
+      if (imgCuttingBg && imgCuttingBg.width > 0) {
+        let scale = max(width / imgCuttingBg.width, height / imgCuttingBg.height);
+        let w = imgCuttingBg.width * scale;
+        let h = imgCuttingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCuttingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      // Draw broccoli - cut to 6 pieces
+      if (!cutStates.broccoli.complete) {
+        if (cutStates.broccoli.clicks === 0) {
+          // Whole broccoli - height 400
+          if (imgBroccoliRaw && imgBroccoliRaw.width > 0) {
+            let h = 400;
+            let w = h * (imgBroccoliRaw.width / imgBroccoliRaw.height);
+            image(imgBroccoliRaw, 0, 0, w, h);
+          }
+        } else {
+          // Show cut pieces - height 200 each
+          if (imgBroccoliChopped && imgBroccoliChopped.width > 0) {
+            for (let i = 0; i < cutStates.broccoli.clicks; i++) {
+              let col = i % 3;
+              let row = floor(i / 3);
+              let x = (col - 1) * 150;
+              let y = (row - 0.5) * 120;
+              let h = 200;
+              let w = h * (imgBroccoliChopped.width / imgBroccoliChopped.height);
+              image(imgBroccoliChopped, x, y, w, h);
+            }
+          }
+          // Show remaining raw broccoli with fade
+          if (cutStates.broccoli.clicks < 6 && imgBroccoliRaw) {
+            push();
+            tint(255, 255 - cutStates.broccoli.clicks * 40);
+            let h = 400 - cutStates.broccoli.clicks * 30;
+            let w = h * (imgBroccoliRaw.width / imgBroccoliRaw.height);
+            image(imgBroccoliRaw, 0, 0, w, h);
+            pop();
+          }
+        }
+      } else {
+        // All 6 pieces cut
+        if (imgBroccoliChopped && imgBroccoliChopped.width > 0) {
+          for (let i = 0; i < 6; i++) {
+            let col = i % 3;
+            let row = floor(i / 3);
+            let x = (col - 1) * 150;
+            let y = (row - 0.5) * 120;
+            let h = 200;
+            let w = h * (imgBroccoliChopped.width / imgBroccoliChopped.height);
+            image(imgBroccoliChopped, x, y, w, h);
+          }
+        }
+      }
+      
+      pop();
+      
+      // Draw knife following mouse
+      push();
+      imageMode(CENTER);
+      translate(mouseX, mouseY);
+      if (imgKnife) {
+        let knifeH = 180;
+        let knifeW = knifeH * (imgKnife.width / imgKnife.height);
+        image(imgKnife, 0, 0, knifeW, knifeH);
+      }
+      imageMode(CORNER);
+      pop();
+      
+      // Instructions and progress bar (matching tofu cutting scene layout)
+      push();
+      translate(width/2, 60);
+      fill(44, 51, 51);
+      noStroke();
+      textSize(18);
+      textStyle(BOLD);
+      if (!cutStates.broccoli.complete) {
+        text("Click to cut broccoli!", 0, 0);
+        textSize(14);
+        textStyle(NORMAL);
+        let broccoli_progress = min(cutStates.broccoli.clicks / 6, 1);
+        text(floor(broccoli_progress * 100) + "% complete", 0, 22);
+      } else {
+        fill(107, 203, 119);
+        text("✓ Broccoli cut! Click Next →", 0, 0);
+      }
+      textStyle(NORMAL);
+      pop();
+      
+      if (!cutStates.broccoli.complete) {
+        push();
+        translate(width/2 + width * 0.15, 150);
+        let broccoli_progress = min(cutStates.broccoli.clicks / 6, 1);
+        let barW = 300;
+        let barH = 20;
+        fill(220, 220, 220);
+        stroke(150);
+        strokeWeight(2);
+        rect(-barW/2, 0, barW, barH, 8);
+        fill(107, 203, 119);
+        noStroke();
+        rect(-barW/2, 0, barW * broccoli_progress, barH, 8);
+        pop();
+      }
+    }
+    
+    // Step 2: Cut Beef  
+    function drawBeefCuttingNewStep() {
+      // Draw cutting background
+      push();
+      imageMode(CORNER);
+      if (imgCuttingBg && imgCuttingBg.width > 0) {
+        let scale = max(width / imgCuttingBg.width, height / imgCuttingBg.height);
+        let w = imgCuttingBg.width * scale;
+        let h = imgCuttingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCuttingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      // Draw beef - cut to 6 slices
+      if (!cutStates.beef.complete) {
+        if (cutStates.beef.clicks === 0) {
+          // Whole beef - height 350
+          if (imgBeefRaw && imgBeefRaw.width > 0) {
+            let h = 350;
+            let w = h * (imgBeefRaw.width / imgBeefRaw.height);
+            image(imgBeefRaw, 0, 0, w, h);
+          }
+        } else {
+          // Show cut slices - height 200 each
+          if (imgBeefPiece && imgBeefPiece.width > 0) {
+            for (let i = 0; i < cutStates.beef.clicks; i++) {
+              let col = i % 3;
+              let row = floor(i / 3);
+              let x = (col - 1) * 140;
+              let y = (row - 0.5) * 100;
+              let h = 200;
+              let w = h * (imgBeefPiece.width / imgBeefPiece.height);
+              image(imgBeefPiece, x, y, w, h);
+            }
+          }
+          // Show remaining raw beef with fade
+          if (cutStates.beef.clicks < 6 && imgBeefRaw) {
+            push();
+            tint(255, 255 - cutStates.beef.clicks * 40);
+            let h = 350 - cutStates.beef.clicks * 25;
+            let w = h * (imgBeefRaw.width / imgBeefRaw.height);
+            image(imgBeefRaw, 0, 0, w, h);
+            pop();
+          }
+        }
+      } else {
+        // All 6 slices cut
+        if (imgBeefPiece && imgBeefPiece.width > 0) {
+          for (let i = 0; i < 6; i++) {
+            let col = i % 3;
+            let row = floor(i / 3);
+            let x = (col - 1) * 140;
+            let y = (row - 0.5) * 100;
+            let h = 200;
+            let w = h * (imgBeefPiece.width / imgBeefPiece.height);
+            image(imgBeefPiece, x, y, w, h);
+          }
+        }
+      }
+      
+      pop();
+      
+      // Draw knife following mouse
+      push();
+      imageMode(CENTER);
+      translate(mouseX, mouseY);
+      if (imgKnife) {
+        let knifeH = 180;
+        let knifeW = knifeH * (imgKnife.width / imgKnife.height);
+        image(imgKnife, 0, 0, knifeW, knifeH);
+      }
+      imageMode(CORNER);
+      pop();
+      
+      // Instructions and progress bar (matching tofu cutting scene layout)
+      push();
+      translate(width/2, 60);
+      fill(44, 51, 51);
+      noStroke();
+      textSize(18);
+      textStyle(BOLD);
+      if (!cutStates.beef.complete) {
+        text("Click to cut beef!", 0, 0);
+        textSize(14);
+        textStyle(NORMAL);
+        let beef_progress = min(cutStates.beef.clicks / 6, 1);
+        text(floor(beef_progress * 100) + "% complete", 0, 22);
+      } else {
+        fill(107, 203, 119);
+        text("✓ Beef sliced! Click Next →", 0, 0);
+      }
+      textStyle(NORMAL);
+      pop();
+      
+      if (!cutStates.beef.complete) {
+        push();
+        translate(width/2 + width * 0.15, 150);
+        let beef_progress = min(cutStates.beef.clicks / 6, 1);
+        let barW = 300;
+        let barH = 20;
+        fill(220, 220, 220);
+        stroke(150);
+        strokeWeight(2);
+        rect(-barW/2, 0, barW, barH, 8);
+        fill(200, 150, 100);
+        noStroke();
+        rect(-barW/2, 0, barW * beef_progress, barH, 8);
+        pop();
+      }
+    }
+    
+    // Step 3: Season - Drag beef to center, pour oyster sauce
+    function drawBeefSeasoningNewStep() {
+      // Draw mixing bowl background
+      push();
+      imageMode(CORNER);
+      if (imgMixingBg && imgMixingBg.width > 0) {
+        let scale = max(width / imgMixingBg.width, height / imgMixingBg.height);
+        let w = imgMixingBg.width * scale;
+        let h = imgMixingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgMixingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      // Left side: beef slices on plate
+      if (!beefGame.beefInCenter) {
+        push();
+        translate(-250, 0);
+        // Draw plate
+        if (imgPlate && imgPlate.width > 0) {
+          image(imgPlate, 0, 0, 200, 150);
+        }
+        // Draw 6 beef slices
+        if (imgBeefPiece && imgBeefPiece.width > 0) {
+          for (let i = 0; i < 6; i++) {
+            let col = i % 3;
+            let row = floor(i / 3);
+            let x = (col - 1) * 50;
+            let y = (row - 0.5) * 40;
+            let h = 80;
+            let w = h * (imgBeefPiece.width / imgBeefPiece.height);
+            image(imgBeefPiece, x, y, w, h);
+          }
+        }
+        pop();
+      }
+      
+      // Center: beef slices in mixing bowl - 3x bigger
+      if (beefGame.beefInCenter) {
+        if (imgBeefPiece && imgBeefPiece.width > 0) {
+          for (let i = 0; i < 6; i++) {
+            let angle = i * PI * 0.33;
+            let x = cos(angle) * 120;
+            let y = sin(angle) * 60;
+            let h = 380;
+            let w = h * (imgBeefPiece.width / imgBeefPiece.height);
+            push();
+            translate(x, y);
+            rotate(angle * 0.5);
+            image(imgBeefPiece, 0, 0, w, h);
+            pop();
+          }
+        }
+        
+        // Sauce overlay
+        if (beefGame.sauceAdded) {
+          push();
+          noStroke();
+          fill(100, 60, 40, 100);
+          ellipse(0, 0, 250, 150);
+          pop();
+        }
+      }
+      
+      // Instructions - top middle area of the page
+      push();
+      translate(0, -280);
+      fill(44, 51, 51);
+      textSize(20);
+      textStyle(BOLD);
+      if (!beefGame.beefInCenter) {
+        text("Click the beef to move it to center!", 0, 0);
+      } else if (!beefGame.sauceAdded) {
+        text("Click the oyster sauce to pour!", 0, 0);
+      } else {
+        fill(107, 203, 119);
+        text("Oyster sauce added! ✓", 0, 0);
+      }
+      textStyle(NORMAL);
+      pop();
+      
+      // Right side: oyster sauce bottle (rotated 90°, height 150)
+      if (!beefGame.sauceAdded) {
+        push();
+        translate(250, -50);
+        if (imgOysterSauce && imgOysterSauce.width > 0) {
+          // Rotate 90 degrees
+          rotate(HALF_PI);
+          let h = 150;
+          let w = h * (imgOysterSauce.width / imgOysterSauce.height);
+          // Hover effect
+          let hover = dist(mouseX, mouseY, width/2 + 250, height/2) < 80;
+          if (hover && beefGame.beefInCenter) {
+            rotate(-0.2);
+            translate(-10, 10);
+          }
+          image(imgOysterSauce, 0, 0, w, h);
+        }
+        pop();
+      }
+      
+      pop();
+    }
+    
+    // Step 4: Cook - Wok with spatula, stir fry
+    function drawBeefCookingNewStep() {
+      // Draw cooking stove background (NO extra stove image)
+      push();
+      imageMode(CORNER);
+      if (imgCookingBg && imgCookingBg.width > 0) {
+        let scale = max(width / imgCookingBg.width, height / imgCookingBg.height);
+        let w = imgCookingBg.width * scale;
+        let h = imgCookingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCookingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      // Wok position
+      let wokX = dragState.wokOnStove ? 0 : -300;
+      let wokY = dragState.wokOnStove ? 0 : -100;
+      
+      // Draw wok (2x bigger than original, preserving aspect ratio)
+      push();
+      translate(wokX, wokY);
+      if (imgWok && imgWok.width > 0) {
+        let wokH = 560;
+        let wokW = wokH * (imgWok.width / imgWok.height);
+        image(imgWok, 0, 0, wokW, wokH);
+      }
+      
+      // Draw ingredients in wok when placed (2x bigger than original)
+      if (dragState.wokOnStove) {
+        // 6 broccoli pieces
+        for (let i = 0; i < 6; i++) {
+          let angle = i * PI * 0.33 + beefGame.stirCount * 0.2;
+          let x = cos(angle) * 140;
+          let y = sin(angle) * 60 - 40;
+          push();
+          translate(x, y);
+          rotate(angle * 0.3);
+          if (imgBroccoliChopped && imgBroccoliChopped.width > 0) {
+            let h = 200;
+            let w = h * (imgBroccoliChopped.width / imgBroccoliChopped.height);
+            image(imgBroccoliChopped, 0, 0, w, h);
+          }
+          pop();
+        }
+        
+        // 6 beef slices
+        for (let i = 0; i < 6; i++) {
+          let angle = i * PI * 0.33 + PI/6 + beefGame.stirCount * 0.2;
+          let x = cos(angle) * 120;
+          let y = sin(angle) * 50;
+          push();
+          translate(x, y);
+          rotate(angle * 0.3);
+          
+          // Calculate cook color - beef turns brown when cooked
+          let cookRatio = min(beefGame.beefCookLevel / 100, 1);
+          if (beefGame.beefCooked) {
+            // Fully cooked - use cooked beef image or tint
+            push();
+            tint(255, 200 - cookRatio * 50, 150 - cookRatio * 80); // Brown tint
+            if (imgBeefPiece && imgBeefPiece.width > 0) {
+              let h = 180;
+              let w = h * (imgBeefPiece.width / imgBeefPiece.height);
+              image(imgBeefPiece, 0, 0, w, h);
+            }
+            pop();
+          } else {
+            // Raw
+            if (imgBeefPiece && imgBeefPiece.width > 0) {
+              let h = 180;
+              let w = h * (imgBeefPiece.width / imgBeefPiece.height);
+              image(imgBeefPiece, 0, 0, w, h);
+            }
+          }
+          pop();
+        }
+        
+        // Cooking progress bar - positioned above wok like tofu scene
+        push();
+        translate(0, -300);
+        let barW = 300;
+        let barH = 24;
+        let progress = min(beefGame.beefCookLevel, 100) / 100;
+        
+        // Bar background
+        fill(220, 220, 220);
+        noStroke();
+        rect(0, 0, barW, barH, 12);
+        
+        // Bar fill
+        fill(255, 150, 50);
+        rect(-(barW * (1 - progress)) / 2, 0, barW * progress, barH, 12);
+        
+        // Border
+        noFill();
+        stroke(100);
+        strokeWeight(2);
+        rect(0, 0, barW, barH, 12);
+        
+        // Percentage text
+        fill(44, 51, 51);
+        noStroke();
+        textSize(14);
+        text("Cooking: " + floor(min(beefGame.beefCookLevel, 100)) + "%", 0, -25);
+        pop();
+      }
+      
+      pop(); // End wok group
+      
+      // Star effects when done
+      if (beefGame.showStars) {
+        drawSparkles(0, 0, 150);
+        for (let i = 0; i < 8; i++) {
+          let angle = (millis() * 0.002 + i * PI / 4);
+          let x = cos(angle) * 200;
+          let y = sin(angle) * 100;
+          drawStar(width/2 + x, height/2 + 50 + y, 20);
+        }
+      }
+      
+      // Spatula cursor (overlaps with mouse) - only when wok is on stove
+      if (dragState.wokOnStove && imgSpatula && imgSpatula.width > 0) {
+        push();
+        imageMode(CENTER);
+        // Convert mouse position to relative to center
+        let relMouseX = mouseX - width/2;
+        let relMouseY = mouseY - (height/2 + 50);
+        translate(relMouseX, relMouseY);
+        // Slight rotation for natural feel
+        rotate(sin(millis() * 0.005) * 0.1);
+        let spatulaH = 150;
+        let spatulaW = spatulaH * (imgSpatula.width / imgSpatula.height);
+        image(imgSpatula, 0, 0, spatulaW, spatulaH);
+        imageMode(CORNER);
+        pop();
+      }
+      
+      // Instructions - positioned above the wok (matching tofu frying scene layout)
+      push();
+      translate(0, -360);
+      fill(44, 51, 51);
+      textSize(20);
+      textStyle(BOLD);
+      if (!dragState.wokOnStove) {
+        text("Drag the wok to the center!", 0, 0);
+      } else if (!beefGame.beefCooked) {
+        text("Click repeatedly to stir fry!", 0, 0);
+      } else {
+        fill(107, 203, 119);
+        text("✓ Perfectly cooked! Click Next →", 0, 0);
+      }
+      textStyle(NORMAL);
+      pop();
+      
+      pop(); // End main translate
+    }
+    
+    function drawBeefBroccoliCutting() {
+      // Draw beef on left
+      if (!cutStates.beef.complete) {
+        if (imgBeefRaw && imgBeefRaw.width > 0) {
+          push();
+          translate(-80, 0);
+          if (cutStates.beef.clicks > 0 && cutStates.beef.clicks < 5) {
+            // Partially cut
+            for (let i = 0; i < cutStates.beef.clicks; i++) {
+              if (imgBeefPiece && imgBeefPiece.width > 0) {
+                image(imgBeefPiece, -30 + i * 25, 10 + (i % 2) * 10, 60, 60);
+              }
+            }
+          }
+          image(imgBeefRaw, 0, 0, 120, 120);
+          pop();
+          
+          // Click hint
+          fill(255, 100, 100);
+          textSize(14);
+          text("Click!", width/2 - 80, height/2 - 20);
+        }
+      } else {
+        // Fully sliced
+        if (imgBeefSliced && imgBeefSliced.width > 0) {
+          for (let i = 0; i < 3; i++) {
+            image(imgBeefSliced, -80 + (i-1) * 40, 10, 70, 70);
+          }
+        }
+      }
+      
+      // Draw broccoli on right
+      if (!cutStates.broccoli.complete) {
+        if (imgBroccoliRaw && imgBroccoliRaw.width > 0) {
+          push();
+          translate(80, -10);
+          image(imgBroccoliRaw, 0, 0, 110, 110);
+          pop();
+          
+          fill(255, 100, 100);
+          textSize(14);
+          text("Click!", width/2 + 80, height/2 - 30);
+        }
+      } else {
+        if (imgBroccoliPile && imgBroccoliPile.width > 0) {
+          image(imgBroccoliPile, 80, 10, 140, 120);
+        }
+      }
+    }
+    
+    function drawPorkMuiChoiCutting() {
+      // Draw pork on left
+      if (!cutStates.pork.complete) {
+        if (imgPorkRaw && imgPorkRaw.width > 0) {
+          push();
+          translate(-80, 0);
+          image(imgPorkRaw, 0, 0, 130, 130);
+          pop();
+          
+          fill(255, 100, 100);
+          textSize(14);
+          text("Click!", width/2 - 80, height/2 - 20);
+        }
+      } else {
+        if (imgPorkChopped && imgPorkChopped.width > 0) {
+          image(imgPorkChopped, -80, 10, 130, 130);
+        }
+      }
+      
+      // Draw mui choi on right
+      if (!cutStates.muichoi.complete) {
+        if (imgMuiChoiRaw && imgMuiChoiRaw.width > 0) {
+          push();
+          translate(80, 0);
+          image(imgMuiChoiRaw, 0, 0, 100, 100);
+          pop();
+          
+          fill(255, 100, 100);
+          textSize(14);
+          text("Click!", width/2 + 80, height/2 - 20);
+        }
+      } else {
+        if (imgMuiChoiChopped && imgMuiChoiChopped.width > 0) {
+          image(imgMuiChoiChopped, 80, 10, 100, 100);
+        }
+      }
+    }
+    
+    // ==================== PORK RECIPE NEW FLOW ====================
+    // Step 1: Cut Pork - using cutting background
+    function drawPorkCutting() {
+      // Draw cutting background
+      push();
+      imageMode(CORNER);
+      if (imgCuttingBg && imgCuttingBg.width > 0) {
+        let scale = max(width / imgCuttingBg.width, height / imgCuttingBg.height);
+        let w = imgCuttingBg.width * scale;
+        let h = imgCuttingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCuttingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      let clicks = cutStates.pork.clicks;
+      
+      // Stage 1: Whole pork belly (0-4 clicks)
+      if (clicks < 5) {
+        if (imgPorkRaw && imgPorkRaw.width > 0) {
+          let h = 350;
+          let w = h * (imgPorkRaw.width / imgPorkRaw.height);
+          image(imgPorkRaw, 0, 0, w, h);
+        }
+      }
+      // Stage 2: 5 smaller pieces (5-9 clicks)
+      else if (clicks < 10) {
+        if (imgPorkRaw && imgPorkRaw.width > 0) {
+          for (let i = 0; i < 5; i++) {
+            let angle = i * TWO_PI / 5;
+            let x = cos(angle) * 80;
+            let y = sin(angle) * 40;
+            let h = 180;
+            let w = h * (imgPorkRaw.width / imgPorkRaw.height);
+            push();
+            translate(x, y);
+            rotate(angle * 0.2);
+            image(imgPorkRaw, 0, 0, w, h);
+            pop();
+          }
+        }
+      }
+      // Stage 3: 10 even smaller pieces (10-14 clicks)
+      else if (clicks < 15) {
+        if (imgPorkRaw && imgPorkRaw.width > 0) {
+          for (let i = 0; i < 10; i++) {
+            let angle = i * TWO_PI / 10;
+            let x = cos(angle) * 100;
+            let y = sin(angle) * 50;
+            let h = 120;
+            let w = h * (imgPorkRaw.width / imgPorkRaw.height);
+            push();
+            translate(x, y);
+            rotate(angle * 0.2);
+            image(imgPorkRaw, 0, 0, w, h);
+            pop();
+          }
+        }
+      }
+      // Stage 4: Minced pork (15+ clicks)
+      else {
+        if (imgPorkChopped && imgPorkChopped.width > 0) {
+          let h = 350;
+          let w = h * (imgPorkChopped.width / imgPorkChopped.height);
+          image(imgPorkChopped, 0, 0, w, h);
+        }
+      }
+      
+      pop();
+      
+      // Draw knife following mouse
+      push();
+      imageMode(CENTER);
+      translate(mouseX, mouseY);
+      if (imgKnife) {
+        let knifeH = 180;
+        let knifeW = knifeH * (imgKnife.width / imgKnife.height);
+        image(imgKnife, 0, 0, knifeW, knifeH);
+      }
+      imageMode(CORNER);
+      pop();
+      
+      // Instructions and progress bar (matching tofu cutting scene layout)
+      push();
+      translate(width/2, 60);
+      fill(44, 51, 51);
+      noStroke();
+      textSize(18);
+      textStyle(BOLD);
+      if (!cutStates.pork.complete) {
+        text("Click to mince the pork!", 0, 0);
+        textSize(14);
+        textStyle(NORMAL);
+        let pork_progress = min(clicks / 15, 1);
+        text(floor(pork_progress * 100) + "% complete", 0, 22);
+      } else {
+        fill(107, 203, 119);
+        text("✓ Pork minced! Click Next →", 0, 0);
+      }
+      textStyle(NORMAL);
+      pop();
+      
+      if (!cutStates.pork.complete) {
+        push();
+        translate(width/2 + width * 0.15, 150);
+        let pork_progress = min(clicks / 15, 1);
+        let barW = 300;
+        let barH = 20;
+        fill(220, 220, 220);
+        stroke(150);
+        strokeWeight(2);
+        rect(-barW/2, 0, barW, barH, 8);
+        fill(200, 120, 120);
+        noStroke();
+        rect(-barW/2, 0, barW * pork_progress, barH, 8);
+        pop();
+      }
+    }
+    
+    // Step 2: Cut Mui Choy - using cutting background
+    function drawMuiChoiCutting() {
+      // Draw cutting background
+      push();
+      imageMode(CORNER);
+      if (imgCuttingBg && imgCuttingBg.width > 0) {
+        let scale = max(width / imgCuttingBg.width, height / imgCuttingBg.height);
+        let w = imgCuttingBg.width * scale;
+        let h = imgCuttingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCuttingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 50);
+      
+      // Draw whole mui choy - height 350
+      if (!cutStates.muichoi.complete) {
+        if (imgMuiChoiRaw && imgMuiChoiRaw.width > 0) {
+          let h = 350;
+          let w = h * (imgMuiChoiRaw.width / imgMuiChoiRaw.height);
+          image(imgMuiChoiRaw, 0, 0, w, h);
+        }
+      } else {
+        // Show chopped mui choy after cutting
+        if (imgMuiChoiChopped && imgMuiChoiChopped.width > 0) {
+          let h = 350;
+          let w = h * (imgMuiChoiChopped.width / imgMuiChoiChopped.height);
+          image(imgMuiChoiChopped, 0, 0, w, h);
+        }
+      }
+      
+      pop();
+      
+      // Draw knife following mouse
+      push();
+      imageMode(CENTER);
+      translate(mouseX, mouseY);
+      if (imgKnife) {
+        let knifeH = 180;
+        let knifeW = knifeH * (imgKnife.width / imgKnife.height);
+        image(imgKnife, 0, 0, knifeW, knifeH);
+      }
+      imageMode(CORNER);
+      pop();
+      
+      // Instructions and progress bar (matching tofu cutting scene layout)
+      push();
+      translate(width/2, 60);
+      fill(44, 51, 51);
+      noStroke();
+      textSize(18);
+      textStyle(BOLD);
+      if (!cutStates.muichoi.complete) {
+        text("Click to cut the mui choy!", 0, 0);
+        textSize(14);
+        textStyle(NORMAL);
+        let muichoi_progress = min(cutStates.muichoi.clicks / 5, 1);
+        text(floor(muichoi_progress * 100) + "% complete", 0, 22);
+      } else {
+        fill(107, 203, 119);
+        text("✓ Mui choy chopped! Click Next →", 0, 0);
+      }
+      textStyle(NORMAL);
+      pop();
+      
+      if (!cutStates.muichoi.complete) {
+        push();
+        translate(width/2 + width * 0.15, 150);
+        let muichoi_progress = min(cutStates.muichoi.clicks / 5, 1);
+        let barW = 300;
+        let barH = 20;
+        fill(220, 220, 220);
+        stroke(150);
+        strokeWeight(2);
+        rect(-barW/2, 0, barW, barH, 8);
+        fill(150, 150, 100);
+        noStroke();
+        rect(-barW/2, 0, barW * muichoi_progress, barH, 8);
+        pop();
+      }
+    }
+    
+    // Step 3: Mix ingredients by drawing circles - using mixing bowl background
+    function drawPorkMixingNew() {
+      // Draw mixing bowl background
+      push();
+      imageMode(CORNER);
+      if (imgMixingBg && imgMixingBg.width > 0) {
+        let scale = max(width / imgMixingBg.width, height / imgMixingBg.height);
+        let w = imgMixingBg.width * scale;
+        let h = imgMixingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgMixingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 100);
+      
+      if (!porkGame.mixed) {
+        // Track circular mouse motion for mixing
+        let relMX = mouseX - width/2;
+        let relMY = mouseY - (height/2 + 50);
+        let distFromCenter = dist(relMX, relMY, 0, 0);
+        
+        if (distFromCenter < 250 && distFromCenter > 30) {
+          let currentAngle = atan2(relMY, relMX);
+          if (porkGame.lastMixAngle !== null) {
+            let angleDiff = currentAngle - porkGame.lastMixAngle;
+            // Normalize to [-PI, PI]
+            if (angleDiff > PI) angleDiff -= TWO_PI;
+            if (angleDiff < -PI) angleDiff += TWO_PI;
+            // Only count significant movement (avoid jitter)
+            if (abs(angleDiff) > 0.05 && abs(angleDiff) < 1.0) {
+              porkGame.mixRotation += abs(angleDiff);
+              // Play mix sound occasionally
+              if (frameCount % 15 === 0) {
+                playSound(sndMix, 0.6);
+              }
+            }
+          }
+          porkGame.lastMixAngle = currentAngle;
+        }
+        
+        // Check if mixing complete (5 full rotations = 10 * PI)
+        if (porkGame.mixRotation >= 10 * PI) {
+          porkGame.mixed = true;
+          playSound(sndSuccess, 1.0);
+        }
+        
+        // Show separate ingredients
+        push();
+        let mixWobble = sin(millis() * 0.01) * 3;
+        translate(mixWobble, 0);
+        
+        // Blend factor based on rotation progress
+        let mixProgress = min(porkGame.mixRotation / (10 * PI), 1);
+        
+        // Draw pork
+        if (imgPorkChopped && imgPorkChopped.width > 0) {
+          let h = 130 * 4.5;
+          let w = h * (imgPorkChopped.width / imgPorkChopped.height);
+          // As mixing progresses, ingredients move toward center and shrink slightly
+          let xOff = lerp(-60, 0, mixProgress);
+          let yOff = lerp(-30, 0, mixProgress);
+          let scaleF = lerp(1, 0.6, mixProgress);
+          image(imgPorkChopped, xOff, yOff, w * 0.8 * scaleF, h * 0.8 * scaleF);
+        }
+        
+        // Draw mui choy
+        if (imgMuiChoiChopped && imgMuiChoiChopped.width > 0) {
+          let h = 100 * 4.5;
+          let w = h * (imgMuiChoiChopped.width / imgMuiChoiChopped.height);
+          let xOff = lerp(60, 0, mixProgress);
+          let yOff = lerp(-30, 0, mixProgress);
+          let scaleF = lerp(1, 0.6, mixProgress);
+          image(imgMuiChoiChopped, xOff, yOff, w * 0.8 * scaleF, h * 0.8 * scaleF);
+        }
+        pop();
+        
+        // Mixing progress bar
+        push();
+        translate(0, -260 - height * 0.05);
+        let barW = 300;
+        let barH = 20;
+        let progress = min(porkGame.mixRotation / (10 * PI), 1);
+        
+        fill(220, 220, 220);
+        noStroke();
+        rect(0, 0, barW, barH, 10);
+        
+        fill(255, 150, 50);
+        rect(-(barW * (1 - progress)) / 2, 0, barW * progress, barH, 10);
+        
+        noFill();
+        stroke(100);
+        strokeWeight(2);
+        rect(0, 0, barW, barH, 10);
+        
+        fill(44, 51, 51);
+        noStroke();
+        textSize(16);
+        text("Mixing: " + floor(progress * 100) + "%", 0, -30);
+        pop();
+        
+        // Draw spoon following mouse
+        push();
+        translate(relMX, relMY);
+        if (imgSpatula && imgSpatula.width > 0) {
+          let spatulaH = 150;
+          let spatulaW = spatulaH * (imgSpatula.width / imgSpatula.height);
+          image(imgSpatula, 0, 0, spatulaW, spatulaH);
+        }
+        pop();
+      } else {
+        // Show mixed pork - height 400
+        if (imgPorkMixed && imgPorkMixed.width > 0) {
+          let h = 400;
+          let w = h * (imgPorkMixed.width / imgPorkMixed.height);
+          image(imgPorkMixed, 0, 0, w, h);
+        }
+      }
+      
+      // Instructions - top middle area of the page
+      push();
+      translate(0, -370);
+      fill(44, 51, 51);
+      textSize(20);
+      textStyle(BOLD);
+      if (!porkGame.mixed) {
+        text("Move mouse in circles to mix ingredients!", 0, 0);
+      } else {
+        fill(107, 203, 119);
+        text("✓ Perfectly mixed! Click Next →", 0, 0);
+      }
+      textStyle(NORMAL);
+      pop();
+      
+      pop();
+    }
+    
+    // Step 4: Cook with steamer - using cooking stove background (NO extra stove image)
+    function drawPorkCookingNew() {
+      // Draw cooking stove background only (no extra stove image)
+      push();
+      imageMode(CORNER);
+      if (imgCookingBg && imgCookingBg.width > 0) {
+        let scale = max(width / imgCookingBg.width, height / imgCookingBg.height);
+        let w = imgCookingBg.width * scale;
+        let h = imgCookingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCookingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2);
+      
+      // Steamer position
+      let steamerX = dragState.steamerOnStove ? 0 : 280;
+      let steamerY = dragState.steamerOnStove ? 60 : -50;
+      
+      // Draw steamer (draggable if not on stove) - 2x bigger
+      if (!dragState.steamerOnStove) {
+        // Draw steamer at side position for dragging
+        push();
+        translate(steamerX, steamerY);
+        if (imgSteamer && imgSteamer.width > 0) {
+          image(imgSteamer, 0, 0, 720, 500);
+        }
+        fill(44, 51, 51);
+        textSize(16);
+        text("Drag to stove", 0, -240);
+        pop();
+      } else {
+        // Steamer is on stove - 2x bigger
+        push();
+        translate(steamerX, steamerY);
+        if (imgSteamer && imgSteamer.width > 0) {
+          image(imgSteamer, 0, 0, 720, 500);
+        }
+        
+        // Draw patty on steamer - bigger size
+        if (dragState.plateInSteamer) {
+          if (imgPorkPattyPlate && imgPorkPattyPlate.width > 0) {
+            let plateH = 320;
+            let plateW = plateH * (imgPorkPattyPlate.width / imgPorkPattyPlate.height);
+            image(imgPorkPattyPlate, 0, -40, plateW, plateH);
+          }
+        } else {
+          // Show raw patty waiting to be placed - bigger size
+          if (imgPorkPattyPlate && imgPorkPattyPlate.width > 0) {
+            let plateH = 320;
+            let plateW = plateH * (imgPorkPattyPlate.width / imgPorkPattyPlate.height);
+            image(imgPorkPattyPlate, 0, -40, plateW, plateH);
+            fill(44, 51, 51);
+            textSize(16);
+            text("Click to place", 0, -240);
+          }
+        }
+        pop();
+        
+        // Draw lid if needed - 2x bigger, covers steamer when placed
+        if (dragState.plateInSteamer) {
+          let lidX = dragState.lidOnSteamer ? steamerX : 220;
+          let lidY = dragState.lidOnSteamer ? steamerY : -150;
+          
+          push();
+          translate(lidX, lidY);
+          if (imgSteamerLid && imgSteamerLid.width > 0) {
+            image(imgSteamerLid, 0, 0, 720, 500);
+          }
+          if (!dragState.lidOnSteamer) {
+            fill(44, 51, 51);
+            textSize(16);
+            text("Drag to cover", 0, -200);
+          }
+          pop();
+          
+          // Timer and cooking progress
+          if (dragState.lidOnSteamer) {
+            // Update timer
+            if (porkGame.steamTimer === undefined) porkGame.steamTimer = 0;
+            if (porkGame.steamTimer < 5) {
+              porkGame.steamTimer += 1/60; // Increment by 1 second per 60 frames
+            }
+            
+            // Show timer - same style as fish steaming timer
+            push();
+            translate(200, -100);
+            fill(255, 255, 255, 200);
+            stroke(44, 51, 51);
+            strokeWeight(2);
+            rect(0, 0, 100, 60, 10);
+            
+            let elapsed = porkGame.steamTimer;
+            let remaining = max(0, 5 - elapsed);
+            let displaySeconds = remaining * 180;
+            let displayMins = Math.floor(displaySeconds / 60);
+            let displaySecs = Math.floor(displaySeconds % 60);
+            
+            fill(44, 51, 51);
+            noStroke();
+            textSize(16);
+            text("Timer", 0, -15);
+            textSize(28);
+            textStyle(BOLD);
+            let timeStr = displayMins + ":" + (displaySecs < 10 ? "0" : "") + displaySecs;
+            text(timeStr, 0, 10);
+            textStyle(NORMAL);
+            pop();
+            
+            // Steam effect
+            if (frameCount % 5 === 0) {
+              addSteam(width/2 + steamerX, height/2 + steamerY - 160);
+            }
+            
+            // Show cooked patty after 5 seconds and clicking lid to remove
+            if (porkGame.steamTimer >= 5 && dragState.lidClicked) {
+              // Show cooked patty - 0.75 smaller than 2x (1.5x instead)
+              push();
+              translate(steamerX, steamerY);
+              if (imgPorkPattyCooked && imgPorkPattyCooked.width > 0) {
+                image(imgPorkPattyCooked, 0, -40, 540, 240);
+              }
+              pop();
+            }
+          }
+        }
+      }
+      
+      // Instructions - positioned above the steamer (matching tofu frying scene layout)
+      push();
+      translate(0, -280);
+      fill(44, 51, 51);
+      textSize(20);
+      textStyle(BOLD);
+      if (!dragState.steamerOnStove) {
+        text("Drag the steamer to the center!", 0, 0);
+      } else if (!dragState.plateInSteamer) {
+        text("Place the patty on the steamer!", 0, 0);
+      } else if (!dragState.lidOnSteamer) {
+        text("Cover with the lid!", 0, 0);
+      } else if (porkGame.steamTimer < 5) {
+        text("Steaming... wait for the timer!", 0, 0);
+      } else if (porkGame.steamTimer >= 5 && !dragState.lidClicked) {
+        text("Click lid to remove!", 0, 0);
+      } else if (dragState.lidClicked) {
+        fill(107, 203, 119);
+        text("✓ Perfectly steamed! Click Next →", 0, 0);
+      }
+      textStyle(NORMAL);
+      pop();
+      
+      pop();
+    }
+    
+    function drawKnife() {
+      fill(200, 210, 220);
+      stroke(44, 51, 51);
+      strokeWeight(2);
+      rect(0, -25, 20, 60, 2);
+      stroke(255, 200);
+      strokeWeight(1);
+      line(-6, -50, -6, 10);
+      fill(101, 67, 33);
+      stroke(44, 51, 51);
+      strokeWeight(2);
+      rect(0, 35, 18, 40, 5);
+      stroke(60, 40, 20);
+      strokeWeight(1);
+      for (let i = 0; i < 3; i++) {
+        line(-5, 25 + i * 10, 5, 25 + i * 10);
+      }
+    }
+    
+    // ==================== TOFU COOKING ====================
+    function drawTofuCooking() {
+      drawCookingSceneWithStove();
+    }
+    
+    // ==================== PORK COOKING ====================
+    function drawPorkCooking() {
+      // For pork, we need to show mixing bowl background first, then stove background
+      if (!dragState.steamerOnStove) {
+        // Mixing stage - show mixing bowl background
+        drawMixingScene();
+      } else {
+        // Steaming stage - show stove background
+        drawCookingSceneWithStove();
+      }
+    }
+    
+    function drawMixingScene() {
+      // Draw mixing bowl background
+      push();
+      imageMode(CORNER);
+      if (imgMixingBg && imgMixingBg.width > 0) {
+        let scale = max(width / imgMixingBg.width, height / imgMixingBg.height);
+        let w = imgMixingBg.width * scale;
+        let h = imgMixingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgMixingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2 + 40);
+      
+      // Draw mixing bowl with ingredients
+      if (imgBowl && imgBowl.width > 0) {
+        image(imgBowl, 0, 60, 280, 200);
+      }
+      
+      // Draw pork mixture based on mix level
+      push();
+      let mixWobble = sin(millis() * 0.01) * 3;
+      translate(mixWobble, 10);
+      
+      if (porkGame.mixLevel < 30) {
+        // Show separate ingredients
+        if (imgPorkChopped && imgPorkChopped.width > 0) {
+          for (let i = 0; i < 3; i++) {
+            push();
+            translate((i-1) * 50, 10);
+            rotate(i * 0.5);
+            image(imgPorkChopped, 0, 0, 70, 70);
+            pop();
+          }
+        }
+        if (imgMuiChoiChopped && imgMuiChoiChopped.width > 0) {
+          for (let i = 0; i < 3; i++) {
+            push();
+            translate((i-1.5) * 40, -10);
+            rotate(i * 0.7);
+            image(imgMuiChoiChopped, 0, 0, 50, 50);
+            pop();
+          }
+        }
+      } else if (porkGame.mixLevel < 80) {
+        // Partially mixed
+        if (imgPorkMixed && imgPorkMixed.width > 0) {
+          push();
+          tint(255, 200);
+          image(imgPorkMixed, 0, 0, 150, 150);
+          pop();
+        }
+      } else {
+        // Fully mixed - ready to form patty
+        if (imgPorkMixed && imgPorkMixed.width > 0) {
+          image(imgPorkMixed, 0, 0, 160, 160);
+        }
+      }
+      pop();
+      
+      // MIX button
+      push();
+      translate(150, -50);
+      let mixPulse = 1 + sin(millis() * 0.008) * 0.1;
+      scale(mixPulse);
+      fill(255, 182, 193);
+      stroke(44, 51, 51);
+      strokeWeight(3);
+      rect(0, 0, 80, 55, 10);
+      fill(44, 51, 51);
+      noStroke();
+      textSize(20);
+      text("MIX", 0, 0);
+      pop();
+      
+      // Progress circle
+      push();
+      translate(-150, -50);
+      noFill();
+      stroke(230);
+      strokeWeight(10);
+      ellipse(0, 0, 90);
+      
+      stroke(255, 182, 193);
+      strokeWeight(10);
+      let mixAngle = map(porkGame.mixLevel, 0, 100, 0, TWO_PI);
+      arc(0, 0, 90, 90, -PI/2, -PI/2 + mixAngle);
+      
+      fill(44, 51, 51);
+      noStroke();
+      textSize(18);
+      text(floor(porkGame.mixLevel) + "%", 0, 0);
+      pop();
+      
+      pop();
+      
+      // Instructions
+      fill(44, 51, 51);
+      textSize(20);
+      if (porkGame.mixLevel < 80) {
+        text("Click MIX to combine pork and mui choi! (" + floor(porkGame.mixLevel) + "%)", width/2, height - 100);
+      } else if (!porkGame.pattyFormed) {
+        text("Perfectly mixed! Click to form patty!", width/2, height - 100);
+      } else {
+        text("Now place the steamer on the stove!", width/2, height - 100);
+      }
+    }
+    
+    // ==================== COOKING STEP WITH STOVE ====================
+    function drawCookingSceneWithStove() {
+      // Draw cooking stove background only
+      push();
+      imageMode(CORNER);
+      if (imgCookingBg && imgCookingBg.width > 0) {
+        let scale = max(width / imgCookingBg.width, height / imgCookingBg.height);
+        let w = imgCookingBg.width * scale;
+        let h = imgCookingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCookingBg, x, y, w, h);
+      }
+      pop();
+      
+      push();
+      translate(width/2, height/2);
+      
+      // Recipe-specific cooking (no stove image, just the background)
+      if (recipeIndex === 0) {
+        drawTofuCookingWithStove();
+      } else if (recipeIndex === 1) {
+        drawFishCookingWithStove();
+      } else if (recipeIndex === 2) {
+        drawBeefCookingWithStove();
+      } else if (recipeIndex === 3) {
+        drawPorkCookingWithStove();
+      }
+      
+      pop();
+    }
+    
+    function drawTofuCookingWithStove() {
+      // Pan dimensions
+      let panW = 900;
+      let panH = 507;
+      // Pan position: up 5%, left 5% from previous (-5%, 15%+20px)
+      // Previous: -45, 96 → New: -45 - 45 = -90, 96 - 25 = 71
+      let panOffsetX = -panW * 0.10;  // -10% (left 5% more from -5%)
+      let panOffsetY = panH * 0.10 + 20;  // 10% + 20px (up 5% from 15%)
+      
+      // Get pan position (draggable or fixed on stove)
+      let panX = dragState.panOnStove ? panOffsetX : dragState.panX;
+      let panY = dragState.panOnStove ? panOffsetY : dragState.panY;
+      
+      push();
+      translate(panX, panY);
+      
+      // Draw pan with original aspect ratio (2400x1350 = 16:9)
+      if (imgPan) {
+        image(imgPan, 0, 0, panW, panH);
+      }
+      
+      // Draw tofu in pan
+      if (dragState.panOnStove) {
+        // Tofu positions: distance +5%, up 10%, right 10%, then down 10%
+        // Previous: [[42, -83], [138, -83], [42, -3], [138, -3]]
+        // Down 10% (y += 51)
+        let piecePositions = [[42, -32], [138, -32], [42, 48], [138, 48]];
+        
+        for (let i = 0; i < 4; i++) {
+          let pos = piecePositions[i];
+          push();
+          translate(pos[0], pos[1]);
+          
+          if (tofuGame.cookLevel[i] < 100) {
+            tofuGame.cookLevel[i] += 0.5;
+          }
+          
+          // Show cooked or raw tofu
+          if (i < tofuGame.flipCount) {
+            // Flipped - use fried tofu image
+            if (imgTofuFried) {
+              image(imgTofuFried, 0, 0, 150, 150);
+            }
+          } else {
+            // Cooking tofu - use raw sliced tofu with color tint
+            let cookRatio = min(tofuGame.cookLevel[i], 100) / 100;
+            push();
+            tint(255, 255 - cookRatio * 30, 255 - cookRatio * 80);
+            if (imgTofuSliced) {
+              image(imgTofuSliced, 0, 0, 150, 150);
+            }
+            pop();
+          }
+          
+          // Flip indicator
+          if (tofuGame.cookLevel[i] > 50 && tofuGame.cookLevel[i] < 100 && i >= tofuGame.flipCount) {
+            let pulse = 1 + sin(millis() * 0.015) * 0.3;
+            push();
+            translate(0, -95);
+            fill(255, 217, 61, 200);
+            noStroke();
+            ellipse(0, 0, 80 * pulse);
+            fill(44, 51, 51);
+            textSize(20);
+            text("FLIP!", 0, 0);
+            pop();
+          }
+          
+          pop();
+        }
+      }
+      pop();
+      
+      // Instructions
+      fill(44, 51, 51);
+      textSize(20);
+      if (!dragState.panOnStove) {
+        text("Drag the pan onto the stove!", 0, -200);
+      } else {
+        // Show progress bar for flipping
+        push();
+        translate(0, -200);
+        let progress = tofuGame.flipCount / 4;
+        let barW = 200;
+        let barH = 20;
+        
+        // Text - above progress bar
+        fill(44, 51, 51);
+        noStroke();
+        textSize(14);
+        text("Flip progress: " + floor(progress * 100) + "%", 0, -25);
+        
+        // Background
+        fill(220, 220, 220);
+        noStroke();
+        rect(0, 0, barW, barH, 8);
+        
+        // Progress
+        fill(255, 180, 100);
+        rect(-barW/2 + barW * progress/2, 0, barW * progress, barH, 8);
+        
+        // Border
+        noFill();
+        stroke(100);
+        strokeWeight(2);
+        rect(0, 0, barW, barH, 8);
+        
+        pop();
+      }
+    }
+    
+    function drawFishCookingWithStove() {
+      // Draw steamer - can be dragged onto stove
+      let steamerX = dragState.steamerOnStove ? 0 : 250;
+      let steamerY = dragState.steamerOnStove ? stoveY - 60 : -100;
+      
+      push();
+      translate(steamerX, steamerY);
+      
+      if (imgSteamer && imgSteamer.width > 0) {
+        image(imgSteamer, 0, 0, 260, 180);
+      }
+      
+      // Draw fish in steamer
+      if (dragState.steamerOnStove) {
+        push();
+        translate(0, -20);
+        
+        if (!fishGame.isSteaming && fishGame.steamTime > 60) {
+          // Cooked fish
+          if (imgFishCooked && imgFishCooked.width > 0) {
+            image(imgFishCooked, 0, 0, 180, 140);
+          }
+        } else {
+          // Raw fish being steamed
+          if (imgFishRaw && imgFishRaw.width > 0) {
+            let cookRatio = min(fishGame.steamTime, 100) / 100;
+            push();
+            tint(255, 255 - cookRatio * 20, 255 - cookRatio * 40);
+            image(imgFishRaw, 0, 0, 180, 140);
+            pop();
+          }
+        }
+        pop();
+        
+        // Steam effect
+        if (fishGame.isSteaming && frameCount % 5 === 0) {
+          addSteam(width/2 + steamerX, height/2 + steamerY - 80);
+        }
+      }
+      pop();
+      
+      // Draw lid separately (can be placed on top)
+      if (dragState.steamerOnStove) {
+        let lidX = dragState.lidOnSteamer ? steamerX : 250;
+        let lidY = dragState.lidOnSteamer ? steamerY - 90 : -180;
+        
+        push();
+        translate(lidX, lidY);
+        if (imgSteamerLid && imgSteamerLid.width > 0) {
+          image(imgSteamerLid, 0, 0, 240, 140);
+        }
+        pop();
+      }
+      
+      // Timer gauge
+      if (dragState.steamerOnStove && dragState.lidOnSteamer) {
+        if (fishGame.isSteaming && fishGame.steamTime < 120) {
+          fishGame.steamTime += 0.3;
+        }
+        
+        push();
+        translate(200, -50);
+        fill(240);
+        stroke(150);
+        strokeWeight(2);
+        rect(0, 0, 30, 120, 10);
+        
+        let steamH = map(min(fishGame.steamTime, 100), 0, 100, 0, 100);
+        fill(200, 230, 255);
+        noStroke();
+        rect(0, 55 - steamH/2, 24, steamH, 6);
+        
+        // Perfect zone
+        fill(107, 203, 119, 100);
+        rect(0, -15, 24, 30, 3);
+        
+        stroke(255, 100, 100);
+        strokeWeight(3);
+        let indicatorY = map(min(fishGame.steamTime, 100), 0, 100, 55, -45);
+        line(-12, indicatorY, 12, indicatorY);
+        pop();
+      }
+      
+      // Instructions
+      fill(44, 51, 51);
+      textSize(18);
+      if (!dragState.steamerOnStove) {
+        text("Drag the steamer onto the stove!", 0, -200);
+      } else if (!dragState.lidOnSteamer) {
+        text("Place the lid on the steamer!", 0, -200);
+      } else if (fishGame.steamTime < 60) {
+        text("Steaming... let it cook! ♨", 0, -200);
+      } else if (fishGame.steamTime < 95 && fishGame.isSteaming) {
+        text("Perfect! Click to stop steaming! ✨", 0, -200);
+      } else if (fishGame.steamTime >= 95 && fishGame.isSteaming) {
+        text("Getting overcooked! Click now! ⚠️", 0, -200);
+      }
+    }
+    
+    function drawBeefCookingWithStove() {
+      // Draw wok - can be dragged onto stove
+      let wokX = dragState.wokOnStove ? 0 : -250;
+      let wokY = dragState.wokOnStove ? stoveY - 90 : -100;
+      
+      push();
+      translate(wokX, wokY);
+      
+      if (imgWok && imgWok.width > 0) {
+        image(imgWok, 0, 0, 300, 240);
+      }
+      
+      // Draw ingredients in wok
+      if (dragState.wokOnStove) {
+        // Beef slices
+        for (let i = 0; i < 5; i++) {
+          let angle = i * PI * 0.4 + beefGame.tossCount * 0.5;
+          let x = cos(angle) * 50;
+          let y = sin(angle) * 20;
+          push();
+          translate(x, y);
+          rotate(angle);
+          if (imgBeefSliced && imgBeefSliced.width > 0) {
+            image(imgBeefSliced, 0, 0, 60, 60);
+          }
+          pop();
+        }
+        
+        // Broccoli
+        for (let i = 0; i < 4; i++) {
+          let angle = i * PI * 0.5 + beefGame.tossCount * 0.3;
+          let x = cos(angle) * 40;
+          let y = sin(angle) * 15 - 10;
+          push();
+          translate(x, y);
+          rotate(angle);
+          if (imgBroccoliChopped && imgBroccoliChopped.width > 0) {
+            image(imgBroccoliChopped, 0, 0, 50, 50);
+          }
+          pop();
+        }
+      }
+      pop();
+      
+      // Wok Hei gauge
+      if (dragState.wokOnStove) {
+        push();
+        translate(-200, -50);
+        fill(240);
+        stroke(44, 51, 51);
+        strokeWeight(2);
+        rect(0, 0, 40, 120, 5);
+        
+        beefGame.wokHei = 50 + sin(millis() * 0.004) * 48;
+        for (let i = 0; i < beefGame.wokHei; i++) {
+          let fireR = lerp(255, 100, i/100);
+          let fireG = lerp(150, 30, i/100);
+          stroke(fireR, fireG, 0);
+          strokeWeight(4);
+          line(-15, 55 - i, 15, 55 - i);
+        }
+        
+        // Target zone
+        stroke(107, 203, 119);
+        strokeWeight(3);
+        line(-20, -5, 20, -5);
+        line(-20, -25, 20, -25);
+        pop();
+        
+        // TOSS button
+        push();
+        translate(200, -50);
+        let btnPulse = 1 + sin(millis() * 0.01) * 0.1;
+        scale(btnPulse);
+        
+        if (beefGame.wokHei > 70) {
+          fill(255, 100, 50);
+          drawingContext.shadowBlur = 25;
+          drawingContext.shadowColor = 'rgba(255, 100, 0, 0.6)';
+        } else {
+          fill(200, 150, 100);
+          drawingContext.shadowBlur = 0;
+        }
+        
+        stroke(44, 51, 51);
+        strokeWeight(3);
+        ellipse(0, 0, 80);
+        fill(255);
+        noStroke();
+        textSize(18);
+        text("TOSS!", 0, 0);
+        drawingContext.shadowBlur = 0;
+        pop();
+      }
+      
+      // Instructions
+      fill(44, 51, 51);
+      textSize(18);
+      if (!dragState.wokOnStove) {
+        text("Drag the wok onto the stove!", 0, -200);
+      } else {
+        // Show progress bar for tossing
+        push();
+        translate(0, -200);
+        let progress = beefGame.tossCount / 3;
+        let barW = 200;
+        let barH = 20;
+        
+        // Background
+        fill(220, 220, 220);
+        noStroke();
+        rect(0, 0, barW, barH, 8);
+        
+        // Progress
+        fill(107, 203, 119);
+        rect(-barW/2 + barW * progress/2, 0, barW * progress, barH, 8);
+        
+        // Border
+        noFill();
+        stroke(100);
+        strokeWeight(2);
+        rect(0, 0, barW, barH, 8);
+        
+        // Text
+        fill(44, 51, 51);
+        noStroke();
+        textSize(14);
+        text("Toss progress: " + floor(progress * 100) + "%", 0, 30);
+        pop();
+      }
+    }
+    
+    function drawPorkCookingWithStove() {
+      // Draw steamer - can be dragged onto stove
+      let steamerX = dragState.steamerOnStove ? 0 : 250;
+      let steamerY = dragState.steamerOnStove ? stoveY - 60 : -100;
+      
+      push();
+      translate(steamerX, steamerY);
+      
+      if (imgSteamer && imgSteamer.width > 0) {
+        image(imgSteamer, 0, 0, 260, 180);
+      }
+      
+      // Draw plate with patty in steamer
+      if (dragState.steamerOnStove) {
+        push();
+        translate(0, -10);
+        
+        if (dragState.plateInSteamer) {
+          // Plate with patty
+          if (imgPlate && imgPlate.width > 0) {
+            image(imgPlate, 0, 0, 160, 120);
+          }
+          if (imgPorkPattyRaw && imgPorkPattyRaw.width > 0) {
+            image(imgPorkPattyRaw, 0, -5, 140, 100);
+          }
+          
+          // Cooking progress
+          if (porkGame.mixLevel < 100) {
+            porkGame.mixLevel += 0.3;
+          }
+        } else {
+          // Just show patty
+          if (imgPorkPattyRaw && imgPorkPattyRaw.width > 0) {
+            image(imgPorkPattyRaw, 0, -5, 140, 100);
+          }
+        }
+        pop();
+      }
+      pop();
+      
+      // Draw lid
+      if (dragState.steamerOnStove && porkGame.mixLevel > 20) {
+        let lidX = dragState.lidOnSteamer ? steamerX : 250;
+        let lidY = dragState.lidOnSteamer ? steamerY - 90 : -180;
+        
+        push();
+        translate(lidX, lidY);
+        if (imgSteamerLid && imgSteamerLid.width > 0) {
+          image(imgSteamerLid, 0, 0, 240, 140);
+        }
+        pop();
+      }
+      
+      // Progress
+      if (dragState.steamerOnStove && dragState.lidOnSteamer) {
+        push();
+        translate(200, -50);
+        noFill();
+        stroke(200);
+        strokeWeight(10);
+        ellipse(0, 0, 80);
+        
+        stroke(107, 203, 119);
+        strokeWeight(10);
+        let angle = map(porkGame.mixLevel, 0, 100, 0, TWO_PI);
+        arc(0, 0, 80, 80, -PI/2, -PI/2 + angle);
+        
+        fill(44, 51, 51);
+        noStroke();
+        textSize(16);
+        text(floor(porkGame.mixLevel) + "%", 0, 0);
+        pop();
+      }
+      
+      // Instructions
+      fill(44, 51, 51);
+      textSize(18);
+      if (!dragState.steamerOnStove) {
+        text("Drag the steamer onto the stove!", 0, -200);
+      } else if (!dragState.plateInSteamer) {
+        text("Place the patty plate in the steamer!", 0, -200);
+      } else if (!dragState.lidOnSteamer) {
+        text("Cover with the lid!", 0, -200);
+      } else if (porkGame.mixLevel < 100) {
+        text("Steaming pork patty... " + floor(porkGame.mixLevel) + "%", 0, -200);
+      } else {
+        text("Perfectly steamed! ✓", 0, -200);
+      }
+    }
+    // ==================== SEASONING & GARNISH ====================
+    function drawTofuSeasoning() {
+      // Draw cooking stove background - same as cooking step
+      push();
+      imageMode(CORNER);
+      if (imgCookingBg && imgCookingBg.width > 0) {
+        let scale = max(width / imgCookingBg.width, height / imgCookingBg.height);
+        let w = imgCookingBg.width * scale;
+        let h = imgCookingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCookingBg, x, y, w, h);
+      }
+      pop();
+      
+      // Draw pan and tofu - same as cooking step when pan is on stove
+      push();
+      translate(width/2, height/2 + 40);
+      
+      // Pan dimensions and position - same as drawTofuCookingWithStove when pan is on stove
+      let panW = 900;
+      let panH = 507;
+      let panOffsetX = -panW * 0.10;
+      let panOffsetY = panH * 0.10 + 20;
+      
+      push();
+      translate(panOffsetX, panOffsetY);
+      
+      // Draw pan
+      if (imgPan && imgPan.width > 0) {
+        image(imgPan, 0, 0, panW, panH);
+      }
+      
+      // Draw all cooked tofu pieces - all use fried tofu image
+      let piecePositions = [[42, -32], [138, -32], [42, 48], [138, 48]];
+      for (let i = 0; i < 4; i++) {
+        push();
+        translate(piecePositions[i][0], piecePositions[i][1]);
+        if (imgTofuFried && imgTofuFried.width > 0) {
+          image(imgTofuFried, 0, 0, 150, 150);
+        }
+        
+        // Soy sauce overlay
+        if (tofuGame.seasoningAdded) {
+          push();
+          noStroke();
+          fill(60, 40, 20, 80);
+          ellipse(0, 0, 100, 80);
+          pop();
+        }
+        pop();
+      }
+      pop(); // End pan group
+      
+      // Draw soy sauce bottle on the left side - height 300, rotated 90 degrees right
+      if (!tofuGame.seasoningAdded) {
+        push();
+        translate(-350, -100);
+        if (imgSoySauce && imgSoySauce.width > 0) {
+          // Rotate 90 degrees right (clockwise)
+          rotate(HALF_PI);
+          // Calculate width to maintain aspect ratio with height 300
+          let soyH = 300;
+          let soyW = soyH * (imgSoySauce.width / imgSoySauce.height);
+          // Animate bottle tilting on hover
+          let hover = dist(mouseX, mouseY, width/2 - 350, height/2 - 60) < 100;
+          if (hover) {
+            rotate(-0.2);
+            translate(-20, 20);
+          }
+          image(imgSoySauce, 0, 0, soyW, soyH);
+        } else {
+          drawSoySauceBottle(0, 0);
+        }
+        pop();
+        
+        fill(44, 51, 51);
+        textSize(20);
+        text("Click bottle to add soy sauce!", 0, -250);
+      } else {
+        fill(44, 51, 51);
+        textSize(22);
+        text("Soy sauce added! ✓", 0, -250);
+      }
+      
+      pop();
+    }
+    
+    function drawFishSeasoning() {
+      // No background needed - using the cooking page design
+      
+      push();
+      translate(0, 40);
+      
+      // Draw steamer
+      if (imgSteamer && imgSteamer.width > 0) {
+        image(imgSteamer, 0, 50, 300, 200);
+      }
+      
+      // Draw cooked fish
+      push();
+      translate(0, 30);
+      if (imgFishCooked && imgFishCooked.width > 0) {
+        image(imgFishCooked, 0, 0, 200, 150);
+      }
+      
+      // Soy sauce overlay
+      if (fishGame.soyAdded) {
+        push();
+        noStroke();
+        fill(60, 40, 20, 60);
+        ellipse(0, 20, 140, 50);
+        
+        // Garnish strips
+        stroke(107, 203, 119);
+        strokeWeight(3);
+        for (let i = 0; i < 8; i++) {
+          let x = (i - 4) * 15;
+          line(x, -5, x + 5, 10);
+        }
+        pop();
+        
+        fill(44, 51, 51);
+        textSize(22);
+        text("Seasoned perfectly! ✓", 0, 100);
+      } else {
+        fill(44, 51, 51);
+        textSize(20);
+        text("Click to season!", 0, 100);
+      }
+      pop();
+      
+      // Draw soy sauce bottle (rotated 90 degrees)
+      if (!fishGame.soyAdded) {
+        push();
+        translate(150, -20);
+        if (imgSoySauce && imgSoySauce.width > 0) {
+          rotate(PI / 2);
+          let hover = dist(mouseX, mouseY, width/2 + 150, height/2 - 20) < 60;
+          if (hover) {
+            rotate(-0.3);
+            translate(-10, 10);
+          }
+          image(imgSoySauce, 0, 0, 100, 120);
+        } else {
+          drawSoySauceBottle(0, 0);
+        }
+        pop();
+      }
+      
+      pop();
+    }
+    
+    function drawBeefSeasoning() {
+      // No background needed - using the cooking page design
+      
+      push();
+      translate(0, 40);
+      
+      // Draw wok
+      if (imgWok && imgWok.width > 0) {
+        image(imgWok, 0, 60, 340, 260);
+      }
+      
+      // Draw beef and broccoli
+      for (let i = 0; i < 5; i++) {
+        let angle = i * PI * 0.4;
+        push();
+        translate(cos(angle) * 40, 50 + sin(angle) * 10);
+        rotate(angle);
+        if (imgBeefSliced && imgBeefSliced.width > 0) {
+          image(imgBeefSliced, 0, 0, 60, 60);
+        }
+        pop();
+      }
+      
+      for (let i = 0; i < 4; i++) {
+        let angle = i * PI * 0.5;
+        push();
+        translate(cos(angle) * 35, 40 + sin(angle) * 8);
+        rotate(angle);
+        if (imgBroccoliChopped && imgBroccoliChopped.width > 0) {
+          image(imgBroccoliChopped, 0, 0, 50, 50);
+        }
+        pop();
+      }
+      
+      // Sauce overlay
+      if (beefGame.sauceAdded) {
+        push();
+        noStroke();
+        fill(100, 60, 40, 100);
+        ellipse(0, 60, 180, 70);
+        pop();
+        
+        fill(44, 51, 51);
+        textSize(22);
+        text("Oyster sauce added! ✓", 0, 170);
+      } else {
+        fill(44, 51, 51);
+        textSize(20);
+        text("Click bottle to add sauce!", 0, 170);
+      }
+      
+      // Draw oyster sauce bottle (rotated 90 degrees)
+      if (!beefGame.sauceAdded) {
+        push();
+        translate(150, -30);
+        if (imgOysterSauce && imgOysterSauce.width > 0) {
+          rotate(PI / 2);
+          let hover = dist(mouseX, mouseY, width/2 + 150, height/2 - 30) < 60;
+          if (hover) {
+            rotate(-0.3);
+            translate(-10, 10);
+          }
+          image(imgOysterSauce, 0, 0, 90, 110);
+        } else {
+          // Fallback
+          fill(80, 40, 20);
+          stroke(44, 51, 51);
+          strokeWeight(2);
+          rect(0, 0, 30, 50, 5);
+          fill(200);
+          rect(0, -30, 20, 15, 3);
+        }
+        pop();
+      }
+      
+      pop();
+    }
+    
+    function drawPorkSeasoning() {
+      // No background needed - using the cooking page design
+      
+      push();
+      translate(0, 40);
+      
+      // Draw steamer
+      if (imgSteamer && imgSteamer.width > 0) {
+        image(imgSteamer, 0, 50, 300, 200);
+      }
+      
+      // Draw raw pork patty
+      push();
+      translate(0, 30);
+      if (imgPorkPattyRaw && imgPorkPattyRaw.width > 0) {
+        image(imgPorkPattyRaw, 0, 0, 180, 140);
+      }
+      
+      // Sauce overlay
+      if (porkGame.seasoningAdded) {
+        push();
+        noStroke();
+        fill(60, 40, 20, 60);
+        ellipse(0, 10, 120, 50);
+        pop();
+        
+        fill(44, 51, 51);
+        textSize(22);
+        text("Seasoned! Ready! ✓", 0, 100);
+      } else {
+        fill(44, 51, 51);
+        textSize(20);
+        text("Click to season!", 0, 100);
+      }
+      pop();
+      
+      // Draw soy sauce bottle (rotated 90 degrees)
+      if (!porkGame.seasoningAdded) {
+        push();
+        translate(150, -20);
+        if (imgSoySauce && imgSoySauce.width > 0) {
+          rotate(PI / 2);
+          let hover = dist(mouseX, mouseY, width/2 + 150, height/2 - 20) < 60;
+          if (hover) {
+            rotate(-0.3);
+            translate(-10, 10);
+          }
+          image(imgSoySauce, 0, 0, 100, 120);
+        } else {
+          drawSoySauceBottle(0, 0);
+        }
+        pop();
+      }
+      
+      pop();
+    }
+    
+    function drawSoySauceBottle(x, y) {
+      push();
+      translate(x, y);
+      
+      fill(60, 30, 20);
+      stroke(44, 51, 51);
+      strokeWeight(2);
+      rect(0, 0, 35, 60, 5);
+      
+      fill(255, 230, 180);
+      rect(0, 5, 28, 35, 2);
+      fill(44, 51, 51);
+      textSize(10);
+      noStroke();
+      text("豉油", 0, 5);
+      
+      fill(150);
+      stroke(44, 51, 51);
+      rect(0, -35, 22, 15, 3);
+      
+      pop();
+    }
+    
+    function drawTofuGarnish() {
+      // Draw cooking stove background
+      push();
+      imageMode(CORNER);
+      if (imgCookingBg && imgCookingBg.width > 0) {
+        let scale = max(width / imgCookingBg.width, height / imgCookingBg.height);
+        let w = imgCookingBg.width * scale;
+        let h = imgCookingBg.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgCookingBg, x, y, w, h);
+      }
+      pop();
+      
+      // Draw pan and tofu
+      push();
+      translate(width/2, height/2 + 40);
+      
+      // Pan dimensions and position - same as drawTofuCookingWithStove when pan is on stove
+      let panW = 900;
+      let panH = 507;
+      let panOffsetX = -panW * 0.10;
+      let panOffsetY = panH * 0.10 + 20;
+      
+      push();
+      translate(panOffsetX, panOffsetY);
+      
+      // Draw pan
+      if (imgPan && imgPan.width > 0) {
+        image(imgPan, 0, 0, panW, panH);
+      }
+      
+      // Draw all cooked tofu pieces with soy sauce
+      let piecePositions = [[42, -32], [138, -32], [42, 48], [138, 48]];
+      for (let i = 0; i < 4; i++) {
+        push();
+        translate(piecePositions[i][0], piecePositions[i][1]);
+        if (imgTofuFried && imgTofuFried.width > 0) {
+          image(imgTofuFried, 0, 0, 150, 150);
+        }
+        
+        // Soy sauce overlay (already added)
+        push();
+        noStroke();
+        fill(60, 40, 20, 80);
+        ellipse(0, 0, 100, 80);
+        pop();
+        
+        // Draw placed garnishes on this tofu piece
+        if (tofuGame.garnishPositions && tofuGame.garnishPositions[i]) {
+          for (let g of tofuGame.garnishPositions[i]) {
+            push();
+            translate(g.x, g.y);
+            if (imgGreenOnionChopped && imgGreenOnionChopped.width > 0) {
+              let h = 300;
+              let w = h * (imgGreenOnionChopped.width / imgGreenOnionChopped.height);
+              image(imgGreenOnionChopped, 0, 0, w, h);
+            }
+            pop();
+          }
+        }
+        pop();
+      }
+      pop(); // End pan group
+      
+      // Draw green onion and plate on the left side (source)
+      if (!tofuGame.garnishAdded) {
+        push();
+        translate(-400, 0);
+        // Draw plate - height 150, maintain aspect ratio
+        if (imgPlate && imgPlate.width > 0) {
+          let plateH = 150;
+          let plateW = plateH * (imgPlate.width / imgPlate.height);
+          image(imgPlate, 0, 0, plateW, plateH);
+        }
+        // Draw green onion - height 200, maintain aspect ratio
+        if (imgGreenOnion && imgGreenOnion.width > 0) {
+          let onionH = 200;
+          let onionW = onionH * (imgGreenOnion.width / imgGreenOnion.height);
+          image(imgGreenOnion, 0, 0, onionW, onionH);
+        }
+        pop();
+        
+        // Draw draggable green onion if being dragged - centered on mouse, height 300
+        if (tofuGame.draggingGarnish) {
+          push();
+          imageMode(CENTER);
+          translate(tofuGame.garnishX, tofuGame.garnishY);
+          if (imgGreenOnionChopped && imgGreenOnionChopped.width > 0) {
+            let h = 300;
+            let w = h * (imgGreenOnionChopped.width / imgGreenOnionChopped.height);
+            image(imgGreenOnionChopped, 0, 0, w, h);
+          }
+          imageMode(CORNER);
+          pop();
+        }
+        
+        fill(44, 51, 51);
+        textSize(20);
+        text("Click green onion to pick up, click on tofu to place!", 0, -250);
+      } else {
+        fill(44, 51, 51);
+        textSize(22);
+        text("Garnished beautifully! ✓", 0, -250);
+      }
+      
+      pop();
+    }
+    
+    function drawFishGarnish() {
+      // No background needed - using the cooking page design
+      
+      push();
+      translate(0, 40);
+      
+      // Draw steamer
+      if (imgSteamer && imgSteamer.width > 0) {
+        image(imgSteamer, 0, 50, 300, 200);
+      }
+      
+      // Draw cooked fish
+      push();
+      translate(0, 30);
+      if (imgFishCooked && imgFishCooked.width > 0) {
+        image(imgFishCooked, 0, 0, 200, 150);
+      }
+      
+      // Soy sauce
+      push();
+      noStroke();
+      fill(60, 40, 20, 60);
+      ellipse(0, 20, 140, 50);
+      pop();
+      
+      // Garnish
+      if (fishGame.garnishAdded) {
+        push();
+        if (imgGreenOnionChopped && imgGreenOnionChopped.width > 0) {
+          for (let i = -5; i <= 5; i++) {
+            image(imgGreenOnionChopped, i * 15, -5, 25, 25);
+          }
+        }
+        if (imgCoriander && imgCoriander.width > 0) {
+          for (let i = 0; i < 3; i++) {
+            image(imgCoriander, random(-50, 50), random(-10, 20), 35, 35);
+          }
+        }
+        pop();
+        
+        fill(44, 51, 51);
+        textSize(22);
+        text("Beautifully garnished! ✓", 0, 110);
+      } else {
+        fill(44, 51, 51);
+        textSize(20);
+        text("Click to add garnish!", 0, 110);
+      }
+      pop();
+      
+      // Draw garnish ingredients
+      if (!fishGame.garnishAdded) {
+        push();
+        translate(160, -30);
+        if (imgPlate && imgPlate.width > 0) {
+          image(imgPlate, 0, 0, 100, 80);
+        }
+        if (imgGreenOnion && imgGreenOnion.width > 0) {
+          push();
+          translate(-20, -5);
+          image(imgGreenOnion, 0, 0, 60, 60);
+          pop();
+        }
+        if (imgCoriander && imgCoriander.width > 0) {
+          push();
+          translate(20, 5);
+          image(imgCoriander, 0, 0, 50, 50);
+          pop();
+        }
+        pop();
+      }
+      
+      pop();
+    }
+    
+    function drawBeefGarnish() {
+      // No background needed - using the cooking page design
+      
+      push();
+      translate(0, 40);
+      
+      // Draw wok
+      if (imgWok && imgWok.width > 0) {
+        image(imgWok, 0, 60, 340, 260);
+      }
+      
+      // Draw beef and broccoli
+      for (let i = 0; i < 5; i++) {
+        let angle = i * PI * 0.4;
+        push();
+        translate(cos(angle) * 40, 50 + sin(angle) * 10);
+        rotate(angle);
+        if (imgBeefSliced && imgBeefSliced.width > 0) {
+          image(imgBeefSliced, 0, 0, 60, 60);
+        }
+        pop();
+      }
+      
+      for (let i = 0; i < 4; i++) {
+        let angle = i * PI * 0.5;
+        push();
+        translate(cos(angle) * 35, 40 + sin(angle) * 8);
+        rotate(angle);
+        if (imgBroccoliChopped && imgBroccoliChopped.width > 0) {
+          image(imgBroccoliChopped, 0, 0, 50, 50);
+        }
+        pop();
+      }
+      
+      // Sauce overlay
+      push();
+      noStroke();
+      fill(100, 60, 40, 100);
+      ellipse(0, 60, 180, 70);
+      pop();
+      
+      // Garlic garnish
+      if (beefGame.garnishAdded) {
+        push();
+        if (imgMincedGarlic && imgMincedGarlic.width > 0) {
+          for (let i = 0; i < 6; i++) {
+            let angle = i * PI * 0.33;
+            let gx = cos(angle) * 45;
+            let gy = 50 + sin(angle) * 15;
+            image(imgMincedGarlic, gx, gy, 30, 30);
+          }
+        }
+        pop();
+        
+        fill(44, 51, 51);
+        textSize(22);
+        text("Garlic garnish added! ✓", 0, 170);
+      } else {
+        fill(44, 51, 51);
+        textSize(20);
+        text("Click to add garlic garnish!", 0, 170);
+      }
+      
+      // Draw garlic ingredient
+      if (!beefGame.garnishAdded) {
+        push();
+        translate(170, -30);
+        if (imgPlate && imgPlate.width > 0) {
+          image(imgPlate, 0, 0, 100, 80);
+        }
+        if (imgGarlic && imgGarlic.width > 0) {
+          image(imgGarlic, 0, 0, 60, 60);
+        }
+        pop();
+      }
+      
+      pop();
+    }
+    
+    function drawPorkGarnish() {
+      // No background needed - using the cooking page design
+      
+      push();
+      translate(0, 40);
+      
+      // Draw steamer
+      if (imgSteamer && imgSteamer.width > 0) {
+        image(imgSteamer, 0, 50, 300, 200);
+      }
+      
+      // Draw cooked pork patty
+      push();
+      translate(0, 30);
+      if (imgPorkPattyCooked && imgPorkPattyCooked.width > 0) {
+        image(imgPorkPattyCooked, 0, 0, 200, 150);
+      }
+      
+      // Sauce
+      push();
+      noStroke();
+      fill(60, 40, 20, 60);
+      ellipse(0, 10, 120, 50);
+      pop();
+      
+      // Garnish
+      if (porkGame.garnishAdded) {
+        push();
+        if (imgGreenOnionChopped && imgGreenOnionChopped.width > 0) {
+          for (let i = -4; i <= 4; i++) {
+            image(imgGreenOnionChopped, i * 15, -5, 25, 25);
+          }
+        }
+        if (imgCoriander && imgCoriander.width > 0) {
+          for (let i = 0; i < 4; i++) {
+            image(imgCoriander, random(-60, 60), random(-15, 25), 35, 35);
+          }
+        }
+        pop();
+        
+        fill(44, 51, 51);
+        textSize(22);
+        text("With cilantro & onion! ✓", 0, 110);
+      } else {
+        fill(44, 51, 51);
+        textSize(20);
+        text("Click to add final garnish!", 0, 110);
+      }
+      pop();
+      
+      // Draw garnish ingredients
+      if (!porkGame.garnishAdded) {
+        push();
+        translate(160, -30);
+        if (imgPlate && imgPlate.width > 0) {
+          image(imgPlate, 0, 0, 100, 80);
+        }
+        if (imgGreenOnion && imgGreenOnion.width > 0) {
+          push();
+          translate(-20, -5);
+          image(imgGreenOnion, 0, 0, 60, 60);
+          pop();
+        }
+        if (imgCoriander && imgCoriander.width > 0) {
+          push();
+          translate(20, 5);
+          image(imgCoriander, 0, 0, 50, 50);
+          pop();
+        }
+        pop();
+      }
+      
+      pop();
+    }
+    
+    // ==================== COMPLETION ====================
+    function drawCompletion() {
+      let r = recipes[recipeIndex];
+      
+      // For all recipes, only draw Mum's note (background is already drawn in drawRecipe)
+      // Draw Mum's note on top - scaled 2x
+      push();
+      translate(width/2 + 250, height/2 - 50);
+      scale(2);
+      
+      push();
+      translate(4, 4);
+      fill(0, 0, 0, 15);
+      noStroke();
+      rotate(radians(3));
+      rect(0, 0, 220, 120, 8);
+      pop();
+      
+      fill(255, 255, 224);
+      stroke(200, 180, 100);
+      strokeWeight(2);
+      rotate(radians(-2));
+      rect(0, 0, 220, 120, 8);
+      
+      fill(255, 100, 100);
+      noStroke();
+      ellipse(0, -50, 15);
+      
+      fill(80, 60, 50);
+      textSize(14);
+      text(r.note, 0, -10, 200);
+      
+      fill(255, 107, 157);
+      textSize(15);
+      text("- With love, Mum 💕", 60, 40);
+      pop();
+      
+      if (frameCount % 10 === 0) {
+        addParticles(width/2, height/2, r.col, 5);
+      }
+      return;
+      
+      // For other recipes, use the original completion screen (deprecated)
+      push();
+      translate(0, 40);
+      
+      let successGlow = sin(millis() * 0.005) * 20 + 40;
+      drawingContext.shadowBlur = successGlow;
+      drawingContext.shadowColor = `rgba(${r.col[0]}, ${r.col[1]}, ${r.col[2]}, 0.6)`;
+      
+      // Draw appropriate cookware
+      if (recipeIndex === 1 || recipeIndex === 3) {
+        if (imgSteamer && imgSteamer.width > 0) {
+          image(imgSteamer, 0, 60, 320, 220);
+        }
+      } else if (recipeIndex === 2) {
+        if (imgWok && imgWok.width > 0) {
+          image(imgWok, 0, 60, 360, 280);
+        }
+      }
+      
+      // Draw final dish image
+      let dishImg = null;
+      if (recipeIndex === 1) dishImg = imgFinalFish;
+      else if (recipeIndex === 2) dishImg = imgFinalBeef;
+      else if (recipeIndex === 3) dishImg = imgFinalPork;
+      
+      if (dishImg) {
+        push();
+        translate(0, 20);
+        image(dishImg, 0, 0, 280, 220);
+        pop();
+      }
+      
+      drawingContext.shadowBlur = 0;
+      
+      // Success checkmark
+      push();
+      translate(0, -60);
+      fill(107, 203, 119);
+      noStroke();
+      ellipse(0, 0, 65);
+      stroke(255);
+      strokeWeight(5);
+      line(-15, 0, -5, 12);
+      line(-5, 12, 22, -15);
+      pop();
+      
+      fill(44, 51, 51);
+      textSize(32);
+      text("✨ Perfect! ✨", 0, 130);
+      
+      // Mum's note
+      push();
+      translate(240, -80);
+      
+      push();
+      translate(4, 4);
+      fill(0, 0, 0, 15);
+      noStroke();
+      rotate(radians(3));
+      rect(0, 0, 220, 120, 8);
+      pop();
+      
+      fill(255, 255, 224);
+      stroke(200, 180, 100);
+      strokeWeight(2);
+      rotate(radians(-2));
+      rect(0, 0, 220, 120, 8);
+      
+      fill(255, 100, 100);
+      noStroke();
+      ellipse(0, -50, 15);
+      
+      fill(80, 60, 50);
+      textSize(14);
+      text(r.note, 0, -10, 200);
+      
+      fill(255, 107, 157);
+      textSize(15);
+      text("- With love, Mum 💕", 60, 40);
+      pop();
+      
+      pop();
+      
+      if (frameCount % 10 === 0) {
+        addParticles(width/2, height/2, r.col, 5);
+      }
+    }
+    
+    // ==================== FOOD DRAWING ====================
+    function drawFood(idx, x, y, s) {
+      push();
+      translate(x, y);
+      scale(s);
+      
+      let c = recipes[idx].col;
+      
+      push();
+      translate(3, 5);
+      fill(0, 0, 0, 20);
+      noStroke();
+      ellipse(0, 0, 90, 70);
+      pop();
+      
+      fill(c[0], c[1], c[2]);
+      stroke(44, 51, 51);
+      strokeWeight(2);
+      
+      if (idx === 0) {
+        rect(0, 0, 80, 60, 6);
+        noFill();
+        stroke(220, 160, 40);
+        strokeWeight(3);
+        rect(0, 0, 78, 58, 5);
+        stroke(200, 150, 30);
+        strokeWeight(1);
+        for (let i = -30; i < 35; i += 12) {
+          line(i, -25, i, 25);
+        }
+        stroke(255, 200);
+        strokeWeight(2);
+        line(-30, -20, 20, -20);
+      } else if (idx === 1) {
+        ellipse(0, 0, 110, 65);
+        push();
+        translate(-55, 0);
+        triangle(0, 0, -25, -20, -25, 20);
+        pop();
+        triangle(0, -32, 15, -45, 30, -30);
+        triangle(0, 32, 15, 45, 30, 30);
+        fill(255);
+        stroke(44, 51, 51);
+        ellipse(35, -10, 16, 16);
+        fill(44, 51, 51);
+        ellipse(37, -10, 8, 8);
+        fill(255);
+        ellipse(38, -12, 3, 3);
+        noFill();
+        stroke(44, 51, 51);
+        strokeWeight(2);
+        arc(50, 5, 15, 10, 0, PI);
+        stroke(200, 150, 80, 100);
+        strokeWeight(1);
+        for (let i = 0; i < 3; i++) {
+          arc(-10 + i * 15, -5, 10, 8, 0, PI);
+          arc(-10 + i * 15, 5, 10, 8, PI, TWO_PI);
+        }
+      } else if (idx === 2) {
+        fill(107, 203, 119);
+        stroke(44, 51, 51);
+        for (let i = 0; i < 5; i++) {
+          let angle = i * PI * 0.4 - PI/2;
+          ellipse(cos(angle) * 18, sin(angle) * 12 - 5, 22, 22);
+        }
+        ellipse(0, 0, 30, 25);
+        fill(144, 238, 144);
+        rect(0, 20, 12, 25, 3);
+        fill(c[0], c[1], c[2]);
+        stroke(44, 51, 51);
+        ellipse(-30, 15, 45, 35);
+        ellipse(30, 20, 45, 35);
+        stroke(160, 120, 100);
+        strokeWeight(1);
+        line(-35, 10, -25, 20);
+        line(25, 15, 35, 25);
+      } else {
+        ellipse(0, 0, 100, 60);
+        stroke(180, 130, 100);
+        strokeWeight(1);
+        for (let i = -40; i < 45; i += 15) {
+          line(i, -20, i + 5, 20);
+        }
+        fill(74, 124, 89);
+        stroke(44, 51, 51);
+        strokeWeight(1);
+        for (let i = 0; i < 6; i++) {
+          let px = (i - 3) * 20;
+          let py = (i % 2 === 0) ? -10 : 10;
+          ellipse(px, py, 12, 16);
+        }
+      }
+      pop();
+    }
+    
+    // ==================== BUTTONS & UI ====================
+    function drawEnhancedButton(x, y, label, btnColor, enabled) {
+      let hov = enabled && dist(mouseX, mouseY, x, y) < 60;
+      
+      push();
+      translate(x, y);
+      
+      if (enabled) {
+        push();
+        translate(hov ? 2 : 4, hov ? 2 : 4);
+        fill(0, 0, 0, 20);
+        noStroke();
+        rect(0, 0, 110, 48, 10);
+        pop();
+      }
+      
+      if (enabled) {
+        fill(btnColor);
+        if (hov) {
+          fill(red(btnColor) + 15, green(btnColor) + 15, blue(btnColor) + 15);
+        }
+      } else {
+        fill(220);
+      }
+      
+      stroke(enabled ? 44 : 150, 51, 51);
+      strokeWeight(2);
+      rect(0, 0, 110, 48, 10);
+      
+      if (enabled) {
+        noFill();
+        stroke(255, 100);
+        strokeWeight(2);
+        rect(0, -2, 104, 38, 8);
+      }
+      
+      fill(enabled ? 44 : 130, 51, 51);
+      noStroke();
+      textSize(17);
+      text(label, 0, 0);
+      
+      pop();
+    }
+    
+    function drawTransition() {
+      fill(255, 248, 231, transitionAlpha);
+      noStroke();
+      rect(width/2, height/2, width, height);
+    }
+    
+    // ==================== PARTICLES & EFFECTS ====================
+    function addParticles(x, y, c, n) {
+      for (let i = 0; i < n; i++) {
+        particles.push({
+          x: x + random(-30, 30),
+          y: y + random(-20, 20),
+          vx: random(-4, 4),
+          vy: random(-6, -2),
+          life: 1,
+          c: c,
+          size: random(8, 16),
+          shape: random() > 0.5 ? 'star' : 'circle'
+        });
+      }
+    }
+    
+    function drawParticles() {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        let p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.15;
+        p.life -= 0.015;
+        p.rotation = (p.rotation || 0) + 0.1;
+        
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        
+        push();
+        translate(p.x, p.y);
+        rotate(p.rotation);
+        noStroke();
+        fill(p.c[0], p.c[1], p.c[2], p.life * 255);
+        
+        if (p.shape === 'star') {
+          drawStar(0, 0, 8);
+        } else {
+          ellipse(0, 0, p.size || 12);
+        }
+        pop();
+      }
+    }
+    
+    function addSteam(x, y) {
+      steamParticles.push({
+        x: x,
+        y: y,
+        vx: random(-0.5, 0.5),
+        vy: random(-1, -2.5),
+        life: 1,
+        size: random(15, 30)
+      });
+    }
+    
+    function drawSteam() {
+      for (let i = steamParticles.length - 1; i >= 0; i--) {
+        let p = steamParticles[i];
+        p.x += p.vx + sin(millis() * 0.002 + i) * 0.3;
+        p.y += p.vy;
+        p.life -= 0.008;
+        p.size += 0.3;
+        
+        if (p.life <= 0) {
+          steamParticles.splice(i, 1);
+          continue;
+        }
+        
+        noStroke();
+        fill(255, 255, 255, p.life * 60);
+        ellipse(p.x, p.y, p.size);
+      }
+    }
+    
+    // ==================== GAME LOGIC ====================
+    function checkCanProceed() {
+      if (step === 0) {
+        // Check if all required ingredients are selected (and no wrong ones)
+        let config = recipeIngredients[recipeIndex];
+        let selected = ingredientSelection.selected;
+        let required = config.required;
+        // Must have all required ingredients selected
+        let hasAllRequired = required.every(id => selected.includes(id));
+        // Must not have any non-required ingredients
+        let hasOnlyRequired = selected.every(id => required.includes(id));
+        return hasAllRequired && hasOnlyRequired;
+      }
+      if (step === 1) {
+        // Check if all ingredients are cut
+        if (recipeIndex === 0) return cutStates.tofu.complete;
+        if (recipeIndex === 1) return cutStates.fish.complete; // Fish now needs scaling
+        if (recipeIndex === 2) return cutStates.broccoli.complete; // Beef recipe: step 1 = cut broccoli
+        // Pork Step 1: Cut Pork
+        if (recipeIndex === 3) return cutStates.pork.complete;
+      }
+      if (step === 2) {
+        // Pork Step 2: Cut Mui Choy
+        if (recipeIndex === 2) return cutStates.beef.complete; // Beef recipe: step 2 = cut beef
+        if (recipeIndex === 3) return cutStates.muichoi.complete;
+      }
+      if (recipeIndex === 0) {
+        if (step === 2) return dragState.panOnStove && tofuGame.flipCount >= 3;
+        if (step === 3) return tofuGame.seasoningAdded;
+        if (step === 4) return true; // Always allow proceeding, garnish is optional
+      } else if (recipeIndex === 1) {
+        // Fish flow: step 2 = steamer (with soy, onion, steam), step 3 = complete
+        if (step === 2) return fishGame.fishCooked;
+        if (step === 3) return true; // Complete step
+      } else if (recipeIndex === 2) {
+        // New beef flow: step 1 = cut broccoli, step 2 = cut beef, step 3 = season, step 4 = cook
+        if (step === 3) return beefGame.sauceAdded;
+        if (step === 4) return beefGame.beefCooked;
+      } else if (recipeIndex === 3) {
+        // New pork flow: step 3 = mix, step 4 = cook, step 5 = complete
+        if (step === 3) return porkGame.mixed;
+        if (step === 4) return porkGame.steamTimer >= 5 && dragState.lidClicked;
+        if (step === 5) return true; // Complete step
+      }
+      return step >= 5;
+    }
+    
+    function resetRecipeState() {
+      tofuGame = { flipCount: 0, cookLevel: [0, 0, 0, 0], seasoningAdded: false, garnishAdded: false, boxOpened: false, draggingGarnish: false, garnishX: 0, garnishY: 0, garnishPositions: [[], [], [], []] };
+      fishGame = { steamTime: 0, isSteaming: false, bubbles: [], soyAdded: false, garnishAdded: false, fishCooked: false, timerStartTime: 0 };
+      beefGame = { wokHei: 0, tossCount: 0, sauceAdded: false, garnishAdded: false, beefInCenter: false, beefCookLevel: 0, stirCount: 0, beefCooked: false, showStars: false };
+      porkGame = { mixLevel: 0, seasoningAdded: false, garnishAdded: false, pattyFormed: false, mixed: false, steamTimer: 0, lastMixAngle: null, mixRotation: 0 };
+    }
+    
+    function resetCuttingStates() {
+      cutStates = {
+        tofu: { clicks: 0, complete: false },
+        beef: { clicks: 0, complete: false },
+        broccoli: { clicks: 0, complete: false },
+        garlic: { clicks: 0, complete: false },
+        onion: { clicks: 0, complete: false },
+        muichoi: { clicks: 0, complete: false },
+        pork: { clicks: 0, complete: false },
+        fish: { clicks: 0, progress: 0, complete: false, scaleDots: [], currentPath: [], isDrawing: false }
+      };
+    }
+    
+    function resetDragState() {
+      dragState = {
+        isDragging: false,
+        item: null,
+        offsetX: 0,
+        offsetY: 0,
+        panOnStove: false,
+        panX: -350,
+        panY: 0,
+        wokOnStove: false,
+        steamerOnStove: false,
+        lidOnSteamer: false,
+        plateInSteamer: false,
+        steamerX: 300,
+        steamerY: 100,
+        lidX: 400,
+        lidY: -280,
+        lidClicked: false
+      };
+      
+      // Reset fish-specific drag state
+      fishDragState = {
+        draggingSteamer: false,
+        draggingLid: false,
+        draggingOnion: false,
+        steamerPlaced: false,
+        lidPlaced: false,
+        lidRemoved: false,
+        onionX: 0,
+        onionY: 0,
+        placedOnions: []
+      };
+    }
+    
+    // HTML5 Audio players for reliable sound effect playback
+    let sfxPlayers = {};
+    
+    function initSfxPlayers() {
+      sfxPlayers = {
+        'sndClick': new Audio('audio/click.mp3'),
+        'sndChopBeef': new Audio('audio/chop_beef.mp3'),
+        'sndChopVeggie': new Audio('audio/chop_veggie.mp3'),
+        'sndChopMuichoi': new Audio('audio/chop_muichoi.mp3'),
+        'sndFlip': new Audio('audio/flip.mp3'),
+        'sndMix': new Audio('audio/mix.mp3'),
+        'sndPour': new Audio('audio/pour.mp3'),
+        'sndSizzle': new Audio('audio/sizzle.mp3'),
+        'sndSteam': new Audio('audio/steam.mp3'),
+        'sndToss': new Audio('audio/toss.mp3'),
+        'sndPageFlip': new Audio('audio/page_flip.mp3'),
+        'sndComplete': new Audio('audio/complete.mp3'),
+        'sndSuccess': new Audio('audio/success.mp3'),
+        'sndPop': new Audio('audio/pop.mp3'),
+        'sndLidClose': new Audio('audio/lid close.mp3'),
+        'sndTypewriter': new Audio('audio/typewriter.mp3'),
+        'sndWokSizzle': new Audio('audio/wok_sizzle.mp3'),
+        'sndScaleFish': new Audio('audio/scale_fish.mp3'),
+        'sndChoppingPork': new Audio('audio/chopping_pork.mp3')
+      };
+      for (let key in sfxPlayers) {
+        sfxPlayers[key].load();
+      }
+    }
+    
+    function stopSound(sound) {
+      try {
+        let soundName = null;
+        if (sound === sndWokSizzle) soundName = 'sndWokSizzle';
+        else if (sound === sndToss) soundName = 'sndToss';
+        else if (sound === sndSizzle) soundName = 'sndSizzle';
+        else if (sound === sndSteam) soundName = 'sndSteam';
+        else if (sound === sndChoppingPork) soundName = 'sndChoppingPork';
+        else if (sound === sndChopMuichoi) soundName = 'sndChopMuichoi';
+        if (soundName && sfxPlayers[soundName]) {
+          sfxPlayers[soundName].pause();
+          sfxPlayers[soundName].currentTime = 0;
+        }
+      } catch (e) {}
+    }
+    
+    function playSound(sound, vol) {
+      try {
+        // Find which sound variable this is
+        let soundName = null;
+        if (sound === sndClick) soundName = 'sndClick';
+        else if (sound === sndChopBeef) soundName = 'sndChopBeef';
+        else if (sound === sndChopVeggie) soundName = 'sndChopVeggie';
+        else if (sound === sndChopMuichoi) soundName = 'sndChopMuichoi';
+        else if (sound === sndFlip) soundName = 'sndFlip';
+        else if (sound === sndMix) soundName = 'sndMix';
+        else if (sound === sndPour) soundName = 'sndPour';
+        else if (sound === sndSizzle) soundName = 'sndSizzle';
+        else if (sound === sndSteam) soundName = 'sndSteam';
+        else if (sound === sndToss) soundName = 'sndToss';
+        else if (sound === sndPageFlip) soundName = 'sndPageFlip';
+        else if (sound === sndComplete) soundName = 'sndComplete';
+        else if (sound === sndSuccess) soundName = 'sndSuccess';
+        else if (sound === sndPop) soundName = 'sndPop';
+        else if (sound === sndLidClose) soundName = 'sndLidClose';
+        else if (sound === sndTypewriter) soundName = 'sndTypewriter';
+        else if (sound === sndWokSizzle) soundName = 'sndWokSizzle';
+        else if (sound === sndScaleFish) soundName = 'sndScaleFish';
+        else if (sound === sndChoppingPork) soundName = 'sndChoppingPork';
+        
+        if (soundName && sfxPlayers[soundName]) {
+          let player = sfxPlayers[soundName];
+          player.volume = vol !== undefined ? vol : 1.0;
+          // Special: pour.mp3 starts at 5 seconds
+          if (soundName === 'sndPour') {
+            player.currentTime = 5;
+          } else {
+            player.currentTime = 0;
+          }
+          let p = player.play();
+          if (p && p.catch) p.catch(() => {});
+        }
+      } catch (e) {
+        console.warn('Sound play failed:', e);
+      }
+    }
+    
+    function resetStory() {
+      storyText = "";
+      storyCharIndex = 0;
+      storyComplete = false;
+      lastTypeTime = 0;
+    }
+    
+    // Z-shape detection helper
+    function detectZShape(path) {
+      if (path.length < 10) return false; // Need enough points
+      
+      // Check if path forms a Z-shape pattern
+      // Z has roughly: left-to-right top, horizontal middle, left-to-right bottom
+      let minX = path[0].x, maxX = path[0].x;
+      let minY = path[0].y, maxY = path[0].y;
+      
+      for (let p of path) {
+        minX = min(minX, p.x);
+        maxX = max(maxX, p.x);
+        minY = min(minY, p.y);
+        maxY = max(maxY, p.y);
+      }
+      
+      let width = maxX - minX;
+      let height = maxY - minY;
+      
+      // Z should be reasonably sized and have good aspect ratio
+      if (width < 30 || height < 30) return false;
+      if (width < height * 0.6 || width > height * 3) return false;
+      
+      // Check for Z-like pattern: starts top-left, goes right, then back left-down, then right
+      let quarterPoints = [
+        path[Math.floor(path.length * 0.25)],
+        path[Math.floor(path.length * 0.5)],
+        path[Math.floor(path.length * 0.75)]
+      ];
+      
+      // Should have significant horizontal variation
+      let q1Diff = quarterPoints[2].x - quarterPoints[0].x;
+      return Math.abs(q1Diff) > width * 0.3;
+    }
+    
+    function mousePressed() {
+      if (isTransitioning) return;
+      
+      // OPENING - check start button
+      if (gameState === 'opening') {
+        // Check if Start Game button is clicked
+        let btnY = height - 100;
+        let btnW = 220;
+        let btnH = 60;
+        if (dist(mouseX, mouseY, width/2, btnY) < btnH/2 + 10) {
+          if (bgMusic && !bgMusic.isPlaying()) {
+            bgMusic.loop();
+            bgMusic.setVolume(0.15);
+          }
+              startTransition(() => { 
+            gameState = 'story';
+            resetStory();
+          });
+        }
+        return;
+      }
+      
+      // STORY - go to menu
+      if (gameState === 'story') {
+        if (storyComplete) {
+          if (sfxPlayers['sndTypewriter']) {
+            sfxPlayers['sndTypewriter'].pause();
+            sfxPlayers['sndTypewriter'].currentTime = 0;
+          }
+          startTransition(() => { gameState = 'menu'; });
+        } else {
+          // Skip to end of typing
+          storyText = fullStoryText;
+          storyCharIndex = fullStoryText.length;
+          storyComplete = true;
+          if (sfxPlayers['sndTypewriter']) {
+            sfxPlayers['sndTypewriter'].pause();
+            sfxPlayers['sndTypewriter'].currentTime = 0;
+          }
+        }
+        return;
+      }
+      
+      // MENU - select recipe
+      if (gameState === 'menu') {
+        // Check back button
+        if (dist(mouseX, mouseY, width/2 - 320, height/2 + 300) < 60) {
+          startTransition(() => { 
+            gameState = 'story';
+            storyComplete = true;
+          });
+          return;
+        }
+        
+        // Check dish button clicks
+        // 0=Tofu(Top-Left), 1=Fish(Top-Right), 2=Beef(Bottom-Right), 3=Pork(Bottom-Left)
+        let dishButtons = [
+          { pos: [-180, -60], idx: 0 },    // Tofu - down 10% more
+          { pos: [160, -225], idx: 1 },    // Fish - left 10%, up 55%
+          { pos: [130, 50], idx: 2 },      // Beef - up 200%
+          { pos: [-180, 250], idx: 3 }     // Pork - no change
+        ];
+        
+        for (let i = 0; i < dishButtons.length; i++) {
+          let btn = dishButtons[i];
+          if (dist(mouseX, mouseY, width/2 + btn.pos[0], height/2 + btn.pos[1]) < 60) {
+            recipeIndex = btn.idx;
+            step = 0;
+            resetCuttingStates();
+            resetDragState();
+            resetRecipeState();
+            initIngredientSelection();
+            startTransition(() => { gameState = 'recipe'; });
+            return;
+          }
+        }
+        
+        // Check if clicking final message button (when all recipes completed)
+        let allCompleted = completedRecipes.every(r => r);
+        if (allCompleted) {
+          if (dist(mouseX, mouseY, width/2, height - 60) < 50) {
+            startTransition(() => { gameState = 'final'; });
+            return;
+          }
+        }
+        return;
+      }
+      
+      // RECIPE GAME
+      if (gameState === 'recipe') {
+        // Menu button
+        if (dist(mouseX, mouseY, 80, 50) < 50) {
+          stopSound(sndWokSizzle);
+          stopSound(sndToss);
+          startTransition(() => { 
+            gameState = 'menu';
+            step = 0;
+          });
+          return;
+        }
+        
+        let cx = width/2;
+        let cy = height/2 + 40;
+        let relX = mouseX - cx;
+        let relY = mouseY - cy;
+        
+        // Step interactions
+        handleRecipeInteraction(cx, cy, relX, relY);
+        
+        // Back button
+        if (mouseY > height - 120 && mouseX < 160) {
+          if (step > 0) {
+            step--;
+            stopSound(sndWokSizzle);
+            stopSound(sndToss);
+            playSound(sndClick, 0.8);
+          }
+          return;
+        }
+        
+        // Next/Done button
+        if (mouseY > height - 120 && mouseX > width - 160) {
+          if (recipeIndex === 1 && step === 3) {
+            // Fish completion - shorter flow
+            completedRecipes[recipeIndex] = true;
+            startTransition(() => { gameState = 'menu'; step = 0; });
+          } else if (step < 5) {
+            if (checkCanProceed()) {
+              step++;
+              playSound(sndClick, 0.8);
+              if (step === 5) {
+                playSound(sndComplete, 1.0);
+                addParticles(cx, cy + 50, recipes[recipeIndex].col, 15);
+              }
+            }
+          } else {
+            // Return to menu after completing a dish
+            completedRecipes[recipeIndex] = true;
+            stopSound(sndWokSizzle);
+            stopSound(sndToss);
+            startTransition(() => { 
+              gameState = 'menu';
+              step = 0;
+            });
+          }
+          return;
+        }
+      }
+      
+      // FINAL
+      if (gameState === 'final') {
+        let allCompleted = completedRecipes.every(r => r);
+        if (allCompleted) {
+          // Click on final message page goes to memory book
+          if (dist(mouseX, mouseY, width/2, height - 80) < 50) {
+            // Mark that we've seen the message, now show memory book
+            completedRecipes = [false, false, false, false]; // Reset to show memory book next time
+            startTransition(() => {
+              gameState = 'final';
+            });
+          }
+        } else {
+          // Memory book - close button
+          if (dist(mouseX, mouseY, width/2, height - 100) < 70) {
+            startTransition(() => {
+              gameState = 'opening';
+              recipeIndex = 0;
+              step = 0;
+              memory = '';
+              resetStory();
+            });
+          }
+        }
+      }
+    }
+    
+    function mouseDragged() {
+      // Handle fish scaling drawing with Z-shapes
+      if (gameState === 'recipe' && recipeIndex === 1 && step === 1 && !cutStates.fish.complete) {
+        let fishCenterX = width/2;
+        let fishCenterY = height/2 + 50;
+        let relX = mouseX - fishCenterX;
+        let relY = mouseY - fishCenterY;
+        
+        // Check if drawing on the fish
+        if (dist(relX, relY, 0, 0) < 180) {
+          if (!cutStates.fish.isDrawing) {
+            cutStates.fish.isDrawing = true;
+            cutStates.fish.currentPath = [];
+          }
+          cutStates.fish.currentPath.push({x: relX, y: relY});
+        }
+      }
+      
+      if (gameState === 'recipe' && dragState.isDragging) {
+        let cx = width/2;
+        let cy = height/2 + 40;
+        let relX = mouseX - cx;
+        let relY = mouseY - cy;
+        
+        if (dragState.item === 'pan') {
+          // Update pan position during drag
+          dragState.panX = relX - dragState.offsetX;
+          dragState.panY = relY - dragState.offsetY;
+        }
+      }
+      
+      // Handle green onion garnish dragging for tofu - follow mouse with center anchor
+      if (gameState === 'recipe' && step === 4 && recipeIndex === 0 && tofuGame.draggingGarnish) {
+        let cx = width/2;
+        let cy = height/2;
+        tofuGame.garnishX = mouseX - cx;
+        tofuGame.garnishY = mouseY - cy;
+      }
+      
+      // Handle fish step 3 (cooking) - dragging steamer
+      // Handle fish step 2 (steamer) - dragging lid
+      if (gameState === 'recipe' && recipeIndex === 1 && step === 2 && fishDragState.draggingLid) {
+        let cx = width/2;
+        let cy = height/2 + 50;
+        dragState.lidX = mouseX - cx;
+        dragState.lidY = mouseY - cy;
+      }
+      
+      // Handle fish step 2 (garnish) - dragging green onion
+      if (gameState === 'recipe' && recipeIndex === 1 && step === 2 && fishDragState.draggingOnion) {
+        let cx = width/2;
+        let cy = height/2 + 50;
+        fishDragState.onionX = mouseX - cx;
+        fishDragState.onionY = mouseY - cy;
+      }
+    }
+    
+    function mouseReleased() {
+      // Handle fish scaling Z-shape detection
+      if (gameState === 'recipe' && recipeIndex === 1 && step === 1 && cutStates.fish.isDrawing) {
+        if (detectZShape(cutStates.fish.currentPath)) {
+          // Z-shape detected! Increase progress
+          cutStates.fish.progress = min(1.0, cutStates.fish.progress + 0.15);
+          playSound(sndScaleFish, 1.0);
+          
+          // Add scale dots along the path
+          for (let p of cutStates.fish.currentPath) {
+            if (random() > 0.7) {
+              cutStates.fish.scaleDots.push({x: p.x + random(-10, 10), y: p.y + random(-10, 10)});
+            }
+          }
+          
+          // Add particles for visual feedback
+          let midPoint = cutStates.fish.currentPath[Math.floor(cutStates.fish.currentPath.length / 2)];
+          addParticles(width/2 + midPoint.x, height/2 + 50 + midPoint.y, [255, 255, 255], 10);
+          
+          if (cutStates.fish.progress >= 1.0) {
+            cutStates.fish.complete = true;
+            stopSound(sndScaleFish);
+            playSound(sndSuccess, 1.0);
+          }
+        }
+        
+        // Reset path
+        cutStates.fish.currentPath = [];
+        cutStates.fish.isDrawing = false;
+      }
+      
+      if (gameState === 'recipe' && dragState.isDragging) {
+        if (dragState.item === 'pan') {
+          // Check if pan is over stove center (within range)
+          // Pan offset: up 5%, left 5%
+          let targetX = -900 * 0.10;
+          let targetY = 507 * 0.10 + 20;
+          let distToCenter = dist(dragState.panX, dragState.panY, targetX, targetY);
+          if (distToCenter < 300) {
+            // Snap to stove
+            dragState.panOnStove = true;
+            playSound(sndSizzle, 0.9);
+            addParticles(width/2, height/2 + 40, [255, 200, 100], 10);
+          }
+        }
+        
+        // Reset drag state
+        dragState.isDragging = false;
+        dragState.item = null;
+      }
+      
+      // Handle fish lid drag release
+      if (gameState === 'recipe' && recipeIndex === 1 && step === 2 && fishDragState.draggingLid) {
+        fishDragState.draggingLid = false;
+        // Check if lid is near steamer (target position: 0, -50 relative to center)
+        let distToSteamer = dist(dragState.lidX, dragState.lidY, 0, -50);
+        if (distToSteamer < 300) {
+          // Snap to steamer
+          fishDragState.lidPlaced = true;
+          dragState.lidX = 0;
+          dragState.lidY = -50;
+          playSound(sndClick, 0.8);
+          addParticles(width/2, height/2 + 50 - 50, [200, 200, 200], 10);
+        }
+      }
+    }
+    
+    function handleRecipeInteraction(cx, cy, relX, relY) {
+      if (step === 0) {
+        // Handle ingredient selection clicks
+        handleIngredientSelection(cx, cy);
+        return;
+      }
+      
+      if (step === 1) {
+        // Handle cutting interactions
+        if (recipeIndex === 1) {
+          // Fish cutting - scaling the fish
+          handleFishCutting(cx, cy);
+        } else {
+          handleCuttingInteraction(cx, cy);
+        }
+        return;
+      }
+      
+      if (step === 2) {
+        // Handle cutting for beef (step 2 = cut beef) and pork (step 2 = cut mui choy)
+        if (recipeIndex === 2 || recipeIndex === 3) {
+          handleCuttingInteraction(cx, cy);
+          return;
+        }
+      }
+      
+      if (recipeIndex === 0) {
+        handleTofuInteraction(relX, relY, cx, cy);
+      } else if (recipeIndex === 1) {
+        handleFishInteraction(relX, relY, cx, cy);
+      } else if (recipeIndex === 2) {
+        handleBeefInteraction(relX, relY, cx, cy);
+      } else if (recipeIndex === 3) {
+        handlePorkInteraction(relX, relY, cx, cy);
+      }
+    }
+    
+    function handleIngredientSelection(cx, cy) {
+      // Calculate card positions (same as in drawStep0)
+      let config = recipeIngredients[recipeIndex];
+      let cols = 3;
+      let cardW = 140;
+      let cardH = 160;
+      let spacingX = 160;
+      let spacingY = 180;
+      let startX = cx - spacingX;
+      let startY = cy - 80;
+      
+      for (let i = 0; i < config.options.length; i++) {
+        let col = i % cols;
+        let row = Math.floor(i / cols);
+        let cardX = startX + col * spacingX;
+        let cardY = startY + row * spacingY;
+        
+        // Check if click is within card bounds
+        if (mouseX > cardX - cardW/2 && mouseX < cardX + cardW/2 &&
+            mouseY > cardY - cardH/2 && mouseY < cardY + cardH/2) {
+          let ingredient = config.options[i];
+          let idx = ingredientSelection.selected.indexOf(ingredient.id);
+          
+          if (idx === -1) {
+            // Not selected - add it
+            ingredientSelection.selected.push(ingredient.id);
+            let isRequired = config.required.includes(ingredient.id);
+            if (isRequired) {
+              // Required ingredient
+              playSound(sndClick, 0.8);
+              addParticles(cardX, cardY, [255, 217, 61], 10);
+            } else {
+              // Wrong ingredient - play error sound
+              playSound(sndError, 0.8);
+              addParticles(cardX, cardY, [255, 100, 100], 10);
+            }
+          } else {
+            // Already selected - remove it
+            ingredientSelection.selected.splice(idx, 1);
+          }
+          return;
+        }
+      }
+    }
+    
+    function handleCuttingInteraction(cx, cy) {
+      // Check clicks on ingredients to chop them
+      if (recipeIndex === 0) {
+        // Tofu - click anywhere on board to chop
+        if (dist(mouseX, mouseY, cx, cy + 30) < 150 && !cutStates.tofu.complete) {
+          cutStates.tofu.clicks++;
+          playSound(sndChopVeggie, 1.0);
+          addParticles(mouseX, mouseY, [255, 255, 255], 5);
+          if (cutStates.tofu.clicks >= 5) {
+            cutStates.tofu.complete = true;
+            playSound(sndSuccess, 1.0);
+          }
+        }
+      } else if (recipeIndex === 2) {
+        // Beef recipe new flow: step 1 = broccoli, step 2 = beef
+        if (step === 1) {
+          // Step 1: Cut Broccoli (6 pieces)
+          if (!cutStates.broccoli.complete) {
+            cutStates.broccoli.clicks++;
+            playSound(sndChopVeggie, 1.0);
+            addParticles(mouseX, mouseY, [100, 200, 100], 8);
+            if (cutStates.broccoli.clicks >= 6) {
+              cutStates.broccoli.complete = true;
+              playSound(sndSuccess, 1.0);
+            }
+          }
+        } else if (step === 2) {
+          // Step 2: Cut Beef (6 slices)
+          if (!cutStates.beef.complete) {
+            cutStates.beef.clicks++;
+            playSound(sndChopBeef, 1.0);
+            addParticles(mouseX, mouseY, [200, 100, 100], 8);
+            if (cutStates.beef.clicks >= 6) {
+              cutStates.beef.complete = true;
+              playSound(sndSuccess, 1.0);
+            }
+          }
+        }
+      } else if (recipeIndex === 3) {
+        // Pork recipe - separate steps for cutting
+        if (step === 1) {
+          // Step 1: Cut Pork (15 clicks, 3 visual stages)
+          if (dist(mouseX, mouseY, cx, cy + 50) < 180 && !cutStates.pork.complete) {
+            cutStates.pork.clicks++;
+            playSound(sndChoppingPork, 1.0);
+            addParticles(mouseX, mouseY, [200, 150, 150], 8);
+            if (cutStates.pork.clicks >= 15) {
+              cutStates.pork.complete = true;
+              stopSound(sndChoppingPork);
+              playSound(sndSuccess, 1.0);
+            }
+          }
+        } else if (step === 2) {
+          // Step 2: Cut Mui Choi only
+          if (dist(mouseX, mouseY, cx, cy + 50) < 180 && !cutStates.muichoi.complete) {
+            cutStates.muichoi.clicks++;
+            playSound(sndChopMuichoi, 1.0);
+            addParticles(mouseX, mouseY, [150, 150, 100], 8);
+            if (cutStates.muichoi.clicks >= 5) {
+              cutStates.muichoi.complete = true;
+              stopSound(sndChopMuichoi);
+              playSound(sndSuccess, 1.0);
+            }
+          }
+        }
+      }
+    }
+    
+    function handleTofuInteraction(relX, relY, cx, cy) {
+      if (step === 2) {
+        // Check tofu flips (only when pan is on stove)
+        if (dragState.panOnStove) {
+          // Pan offset: up 5%, left 5%
+          let panOffsetX = -900 * 0.10;
+          let panOffsetY = 507 * 0.10 + 20;
+          // Tofu positions - same as draw function: distance +5%, up 10%, right 10%, down 10%
+          let piecePositions = [[42, -32], [138, -32], [42, 48], [138, 48]];
+          for (let i = 0; i < 4; i++) {
+            let px = piecePositions[i][0] + panOffsetX;
+            let py = piecePositions[i][1] + panOffsetY;
+            if (dist(relX, relY, px, py) < 75) {
+              if (tofuGame.cookLevel[i] > 50 && i >= tofuGame.flipCount) {
+                tofuGame.flipCount++;
+                playSound(sndFlip, 1.0);
+                addParticles(cx + px, cy + py, [255, 200, 100], 10);
+              }
+            }
+          }
+          return;
+        }
+        
+        // Check if clicking on pan to start dragging (only when pan is not on stove)
+        // Pan is 900x507, so adjust click detection area
+        if (!dragState.panOnStove && dist(relX, relY, dragState.panX, dragState.panY) < 225) {
+          dragState.isDragging = true;
+          dragState.item = 'pan';
+          playSound(sndLidClose, 0.9);
+          dragState.offsetX = relX - dragState.panX;
+          dragState.offsetY = relY - dragState.panY;
+          return;
+        }
+      }
+      
+      if (step === 3 && !tofuGame.seasoningAdded) {
+        // Updated position to match new soy sauce bottle position (left side, relative to center)
+        if (dist(relX, relY, -350, -50) < 100) {
+          tofuGame.seasoningAdded = true;
+          playSound(sndPour, 1.0);
+          addParticles(cx, cy + 50, [60, 40, 20], 15);
+        }
+      }
+      
+      if (step === 4 && !tofuGame.garnishAdded) {
+        // Check if clicking on green onion (left side) to pick up garnish
+        if (!tofuGame.draggingGarnish && dist(relX, relY, -400, 0) < 100) {
+          tofuGame.draggingGarnish = true;
+          playSound(sndLidClose, 0.9);
+          tofuGame.garnishX = relX;
+          tofuGame.garnishY = relY;
+          return;
+        }
+        
+        // If holding garnish, check if clicked on a tofu piece to place it
+        if (tofuGame.draggingGarnish) {
+          // Tofu positions relative to pan center (same as draw function)
+          let piecePositions = [[42, -32], [138, -32], [42, 48], [138, 48]];
+          // Pan position offset
+          let panOffsetX = -900 * 0.10;
+          let panOffsetY = 507 * 0.10 + 20;
+          let placed = false;
+          
+          for (let i = 0; i < 4; i++) {
+            // Calculate absolute position of this tofu piece
+            let px = piecePositions[i][0] + panOffsetX;
+            let py = piecePositions[i][1] + panOffsetY;
+            // Larger detection area for easier clicking
+            if (dist(relX, relY, px, py) < 80) {
+              // Add garnish to this tofu piece
+              if (!tofuGame.garnishPositions) tofuGame.garnishPositions = [[], [], [], []];
+              // Calculate relative position within the tofu piece
+              // gx/gy are stored relative to the tofu piece center
+              let gx = relX - px;
+              let gy = relY - py;
+              tofuGame.garnishPositions[i].push({x: gx, y: gy});
+              addParticles(cx + px, cy + py, [107, 203, 119], 8);
+              playSound(sndPop, 0.9);
+              placed = true;
+              // Keep holding the garnish for multiple placements
+              break;
+            }
+          }
+          
+          // If clicked outside tofu, drop the garnish (stop holding)
+          if (!placed) {
+            tofuGame.draggingGarnish = false;
+          }
+        }
+      }
+    }
+    
+    function handleFishCutting(cx, cy) {
+      // Fish scaling now uses Z-shape drawing instead of clicks
+      // No need for click handling here - all handled by mouseDragged and mouseReleased
+    }
+    
+    function handleFishInteraction(relX, relY, cx, cy) {
+      // Fish flow: step 2 = steamer with soy sauce, spring onion, dragging, and steaming
+      if (step === 2) {
+        // Soy sauce step - click bottle to pour (doesn't disappear)
+        if (!fishGame.soyAdded) {
+          if (dist(relX, relY, -400, 10) < 100) {
+            fishGame.soyAdded = true;
+            playSound(sndPour, 1.0);
+            addParticles(cx - 400, cy + 10, [60, 40, 20], 15);
+            return;
+          }
+        }
+        
+        // Spring onion step - click to pick up and place (doesn't disappear)
+        if (!fishGame.garnishAdded) {
+          if (!fishDragState.draggingOnion) {
+            if (dist(relX, relY, 450, 10) < 100) {
+              fishDragState.draggingOnion = true;
+              playSound(sndLidClose, 0.9);
+              fishDragState.onionX = relX;
+              fishDragState.onionY = relY;
+              return;
+            }
+          } else {
+            if (dist(relX, relY, 0, 30) < 200) {
+              fishDragState.placedOnions.push({x: relX, y: relY});
+              playSound(sndPop, 0.9);
+              addParticles(cx + relX, cy + relY, [107, 203, 119], 8);
+              if (fishDragState.placedOnions.length >= 5) {
+                fishGame.garnishAdded = true;
+                fishDragState.draggingOnion = false;
+              }
+            } else {
+              fishDragState.draggingOnion = false;
+            }
+            return;
+          }
+        }
+        
+        // Lid dragging + steaming
+        if (fishGame.soyAdded && fishGame.garnishAdded) {
+          if (!fishDragState.lidPlaced) {
+            let lidDist = dist(mouseX, mouseY, width/2 + dragState.lidX, height/2 + 50 + dragState.lidY);
+            if (lidDist < 200) {
+              fishDragState.draggingLid = true;
+              playSound(sndLidClose, 0.9);
+              return;
+            }
+          } else if (fishDragState.lidPlaced && !fishGame.isSteaming && !fishGame.fishCooked) {
+            let lidCenterDist = dist(mouseX, mouseY, width/2, height/2 + 50 - 50);
+            if (lidCenterDist < 250) {
+              fishGame.isSteaming = true;
+              playSound(sndSteam, 1.0);
+              fishGame.timerStartTime = millis();
+              return;
+            }
+          } else if (fishGame.isSteaming && !fishGame.fishCooked) {
+            let lidCenterDist = dist(mouseX, mouseY, width/2, height/2 + 50 - 50);
+            if (lidCenterDist < 250) {
+              fishDragState.lidPlaced = false;
+              return;
+            }
+          } else if (fishGame.fishCooked && !fishDragState.lidRemoved) {
+            let lidCenterDist = dist(mouseX, mouseY, width/2, height/2 + 50 - 50);
+            if (lidCenterDist < 250) {
+              fishDragState.lidRemoved = true;
+              playSound(sndLidClose, 0.9);
+              return;
+            }
+          }
+        }
+      }
+      
+    }
+    
+    function handleBeefInteraction(relX, relY, cx, cy) {
+      // New beef flow: step 3 = season, step 4 = cook
+      if (step === 3) {
+        // Step 3: Season - drag beef to center, then pour sauce
+        if (!beefGame.beefInCenter) {
+          // Click beef on left to move to center
+          if (dist(relX, relY, -250, 0) < 150) {
+            beefGame.beefInCenter = true;
+            playSound(sndPop, 0.9);
+            addParticles(cx - 250, cy, [200, 100, 100], 10);
+          }
+        } else if (!beefGame.sauceAdded) {
+          // Click oyster sauce bottle to pour
+          if (dist(relX, relY, 250, -50) < 80) {
+            beefGame.sauceAdded = true;
+            playSound(sndPour, 1.0);
+            addParticles(cx, cy + 50, [100, 60, 40], 15);
+          }
+        }
+      } else if (step === 4) {
+        // Step 4: Cook - drag wok to center, then stir fry
+        let wokX = dragState.wokOnStove ? 0 : -300;
+        let wokY = dragState.wokOnStove ? 0 : -100;
+        
+        if (!dragState.wokOnStove) {
+          // Drag wok to center
+          if (dist(relX, relY, wokX, wokY) < 300) {
+            dragState.wokOnStove = true;
+            playSound(sndWokSizzle, 0.9);
+            addParticles(cx + wokX, cy + wokY, [255, 150, 50], 10);
+          }
+        } else if (!beefGame.beefCooked) {
+          // Stir fry - click anywhere in wok area to cook
+          if (dist(relX, relY, 0, 0) < 300) {
+            beefGame.stirCount++;
+            beefGame.beefCookLevel += 8; // Increment cook level
+            playSound(sndToss, 1.0);
+            addParticles(cx + random(-50, 50), cy + random(-30, 30), [255, 200, 100], 8);
+            
+            // Check if fully cooked
+            if (beefGame.beefCookLevel >= 100) {
+              beefGame.beefCooked = true;
+              beefGame.showStars = true;
+              stopSound(sndWokSizzle);
+              stopSound(sndToss);
+              playSound(sndSuccess, 1.0);
+              addParticles(cx, cy, [255, 217, 61], 20);
+            }
+          }
+        }
+      }
+    }
+    
+    function handlePorkInteraction(relX, relY, cx, cy) {
+      // Step 3: Mix - now done by moving mouse in circles, no click needed
+      if (step === 3) {
+        return;
+      }
+      
+      // Step 4: Cook with steamer
+      if (step === 4) {
+        let steamerX = dragState.steamerOnStove ? 0 : 280;
+        let steamerY = dragState.steamerOnStove ? 60 : -50;
+        let lidX = dragState.lidOnSteamer ? steamerX : 300;
+        let lidY = dragState.lidOnSteamer ? steamerY - 90 : -150;
+        
+        // Drag steamer to center
+        if (!dragState.steamerOnStove && dist(relX, relY, steamerX, steamerY) < 200) {
+          dragState.steamerOnStove = true;
+          playSound(sndClick, 0.8);
+          addParticles(cx + steamerX, cy + steamerY, [200, 200, 200], 10);
+          return;
+        }
+        
+        // Place patty on steamer
+        if (dragState.steamerOnStove && !dragState.plateInSteamer && dist(relX, relY, steamerX, steamerY) < 200) {
+          dragState.plateInSteamer = true;
+          playSound(sndPop, 0.9);
+          addParticles(cx + steamerX, cy + steamerY, [196, 149, 122], 10);
+          return;
+        }
+        
+        // Drag lid to cover
+        if (dragState.steamerOnStove && dragState.plateInSteamer && !dragState.lidOnSteamer && dist(relX, relY, lidX, lidY) < 160) {
+          dragState.lidOnSteamer = true;
+          playSound(sndClick, 0.8);
+          addParticles(cx + lidX, cy + lidY, [200, 200, 200], 10);
+          return;
+        }
+        
+        // Click lid to remove after timer completes
+        if (dragState.lidOnSteamer && porkGame.steamTimer >= 5 && !dragState.lidClicked) {
+          if (dist(relX, relY, lidX, lidY) < 160) {
+            dragState.lidClicked = true;
+            playSound(sndSteam, 1.0);
+            addParticles(cx + lidX, cy + lidY, [255, 200, 100], 15);
+          }
+        }
+      }
+    }
+    
+    function startTransition(callback) {
+      playSound(sndPageFlip, 0.8);
+      isTransitioning = true;
+      transitionAlpha = 0;
+      
+      let fadeIn = setInterval(() => {
+        transitionAlpha += 20;
+        if (transitionAlpha >= 255) {
+          clearInterval(fadeIn);
+          callback();
+          let fadeOut = setInterval(() => {
+            transitionAlpha -= 20;
+            if (transitionAlpha <= 0) {
+              transitionAlpha = 0;
+              isTransitioning = false;
+              clearInterval(fadeOut);
+            }
+          }, 30);
+        }
+      }, 30);
+    }
+    
+    // ==================== FINAL ====================
+    function drawFinal() {
+      // Check if all 4 recipes are completed
+      let allCompleted = completedRecipes.every(r => r);
+      
+      if (allCompleted) {
+        // Show mum's final message page
+        drawMumFinalMessage();
+      } else {
+        // Show the regular memory book
+        drawMemoryBook();
+      }
+    }
+    
+    function drawMumFinalMessage() {
+      // Draw mum's message background
+      push();
+      imageMode(CORNER);
+      if (imgMumNote && imgMumNote.width > 0) {
+        let scale = max(width / imgMumNote.width, height / imgMumNote.height);
+        let w = imgMumNote.width * scale;
+        let h = imgMumNote.height * scale;
+        let x = (width - w) / 2;
+        let y = (height - h) / 2;
+        image(imgMumNote, x, y, w, h);
+      }
+      pop();
+      
+      // Title at top
+      push();
+      translate(width/2, 60);
+      fill(80, 50, 30);
+      textSize(32);
+      textStyle(BOLD);
+      text("A Letter From Mum", 0, 0);
+      textStyle(NORMAL);
+      pop();
+      
+      // Continue button
+      push();
+      translate(width/2, height - 80);
+      let btnPulse = 1 + sin(millis() * 0.005) * 0.05;
+      scale(btnPulse);
+      
+      fill(255, 220, 150);
+      stroke(139, 90, 43);
+      strokeWeight(2);
+      rect(0, 0, 200, 50, 12);
+      
+      fill(80, 50, 30);
+      noStroke();
+      textSize(20);
+      text("Write Your Memory →", 0, 0);
+      pop();
+    }
+    
+    function drawMemoryBook() {
+      // Clean, refined memory book layout
+      push();
+      translate(width/2, height/2);
+      
+      // Title
+      fill(44, 51, 51);
+      noStroke();
+      textSize(36);
+      textStyle(BOLD);
+      text("Our Secret Recipe Book", 0, -260);
+      textStyle(NORMAL);
+      
+      stroke(255, 182, 193);
+      strokeWeight(3);
+      line(-180, -235, 180, -235);
+      
+      // Subtitle
+      fill(120, 100, 80);
+      textSize(16);
+      text("Share your favourite food memory...", 0, -205);
+      
+      // Memory notes in a clean row
+      let mems = [
+        {t: "My mum's congee on sick days... The warmth that healed everything. 💕", a: "SickDayKid"},
+        {t: "Learning to fold dumplings, making messy pleats but she always smiled... 🥟", a: "DumplingKid"},
+        {t: "The smell of curry on Sundays, waking up to that aroma... 🍛", a: "CurryLover"}
+      ];
+      
+      let noteW = 260;
+      let noteH = 90;
+      let totalW = mems.length * noteW + (mems.length - 1) * 20;
+      let startX = -totalW / 2 + noteW / 2;
+      
+      for (let i = 0; i < mems.length; i++) {
+        let x = startX + i * (noteW + 20);
+        let y = -110;
+        let noteCols = [[255, 255, 230], [255, 245, 238], [245, 255, 250]];
+        
+        // Shadow
+        push();
+        translate(x + 3, y + 3);
+        fill(0, 0, 0, 10);
+        noStroke();
+        rect(0, 0, noteW, noteH, 8);
+        pop();
+        
+        // Note background
+        fill(noteCols[i][0], noteCols[i][1], noteCols[i][2]);
+        stroke(200, 190, 170);
+        strokeWeight(1);
+        rect(x, y, noteW, noteH, 8);
+        
+        // Note text
+        fill(60, 50, 45);
+        noStroke();
+        textSize(13);
+        text(mems[i].t, x, y - 5, noteW - 20);
+        
+        fill(150, 120, 100);
+        textSize(11);
+        text("- " + mems[i].a, x + 60, y + 30);
+      }
+      
+      // Text input box - centered below notes
+      push();
+      translate(0, 30);
+      
+      // Shadow
+      push();
+      translate(3, 3);
+      fill(0, 0, 0, 10);
+      noStroke();
+      rect(0, 0, 500, 140, 10);
+      pop();
+      
+      // Box
+      fill(255);
+      stroke(180, 160, 140);
+      strokeWeight(2);
+      rect(0, 0, 500, 140, 10);
+      
+      // Input text - clearly centered on the text input box
+      textSize(18);
+      let txt = memory || "Write your memory...";
+      let displayTxt = txt;
+      if (cursorOn && memory.length < 200) displayTxt += "|";
+      
+      if (!memory) {
+        fill(150);
+        textAlign(CENTER, CENTER);
+        text(displayTxt, 0, -10);
+      } else {
+        fill(44, 51, 51);
+        textAlign(LEFT, TOP);
+        textSize(15);
+        text(displayTxt, -220, -45, 440);
+      }
+      textAlign(CENTER, CENTER);
+      
+      // Character count
+      fill(150);
+      textSize(12);
+      text(memory.length + "/200", 210, 55);
+      
+      pop();
+      
+      // Close button
+      // Custom wider close button
+      push();
+      translate(0, 240);
+      let cbHov = dist(mouseX, mouseY, width/2, height/2 + 240) < 30;
+      
+      push();
+      translate(cbHov ? 2 : 4, cbHov ? 2 : 4);
+      fill(0, 0, 0, 20);
+      noStroke();
+      rect(0, 0, 180, 48, 10);
+      pop();
+      
+      fill(cbHov ? 255 : 255, cbHov ? 192 : 182, cbHov ? 203 : 193);
+      stroke(180, 120, 130);
+      strokeWeight(2);
+      rect(0, 0, 180, 48, 10);
+      
+      fill(80, 60, 60);
+      noStroke();
+      textSize(16);
+      text("📖 Close Notebook", 0, 0);
+      pop();
+      
+      pop();
+    }
+    
+    function keyPressed() {
+      if (gameState === 'final') {
+        if (key === 'Backspace') memory = memory.slice(0, -1);
+        else if (key.length === 1 && memory.length < 200) memory += key;
+      }
+    }
+  </script>
+</body>
+</html>
